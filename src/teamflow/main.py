@@ -1,0 +1,15 @@
+
+from teamflow.repositories.task_repository import TaskRepository
+from teamflow.services.task_service import TaskService
+from teamflow.cli.app import run_cli
+
+
+def main():
+    repository = TaskRepository()
+    service = TaskService(repository)
+
+    run_cli(service)
+
+
+if __name__ == "__main__":
+    main()
