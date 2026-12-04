@@ -1,23 +1,51 @@
-
 import json
-from pathlib import Path
+import os
 from datetime import datetime
+from pathlib import Path
 
+from teamflow.exceptions import StorageError
 from teamflow.models.task import Task, TaskStatus
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+def default_data_file() -> Path:
+    env_value = os.environ.get("TEAMFLOW_DATA_FILE")
+    if env_value:
+        return Path(env_value)
+    return PROJECT_ROOT / "data" / "tasks.json"
 
 
 class TaskRepository:
-    def __init__(self, file_path: str = "data/tasks.json"):
-        self.file_path = Path(file_path)
-
-        # Create the parent directory if it doesn't exist
+    def __init__(self, file_path: str | Path | None = None):
+        self.file_path = Path(file_path) if file_path else default_data_file()
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Create an empty JSON file if this is the first run
         if not self.file_path.exists():
-            self.file_path.write_text("[]", encoding="utf-8")
+            self._write({"next_id": 1, "tasks": []})
 
-    # Convert Task object into a JSON-compatible dictionary
+    # ---------- low-level file helpers ----------
+    def _read(self) -> dict:
+        try:
+            with open(self.file_path, "r", encoding="utf-8") as file:
+                raw = json.load(file)
+        except json.JSONDecodeError as error:
+            raise StorageError(f"{self.file_path} is corrupt: {error}") from error
+
+        # Old format was a plain list of tasks
+        if isinstance(raw, list):
+            next_id = max((item["task_id"] for item in raw), default=0) + 1
+            raw = {"next_id": next_id, "tasks": raw}
+        return raw
+
+    def _write(self, state: dict) -> None:
+        # Write to a temp file first, then swap, so a crash can't truncate the data
+        temp_path = self.file_path.with_suffix(".tmp")
+        with open(temp_path, "w", encoding="utf-8") as file:
+            json.dump(state, file, indent=4)
+        os.replace(temp_path, self.file_path)
+
+    # ---------- conversion ----------
     def _task_to_dict(self, task: Task) -> dict:
         return {
             "task_id": task.task_id,
@@ -27,21 +55,15 @@ class TaskRepository:
             "workspace_id": task.workspace_id,
             "created_by": task.created_by,
             "assignee_id": task.assignee_id,
-            "due_date": (
-                task.due_date.isoformat()
-                if task.due_date is not None
-                else None
-            )
+            "due_date": task.due_date.isoformat() if task.due_date else None,
         }
 
-    # Convert dictionary back into a Task object
     def _dict_to_task(self, data: dict) -> Task:
         due_date = (
             datetime.fromisoformat(data["due_date"])
             if data["due_date"] is not None
             else None
         )
-
         return Task(
             task_id=data["task_id"],
             title=data["title"],
@@ -50,66 +72,42 @@ class TaskRepository:
             created_by=data["created_by"],
             assignee_id=data["assignee_id"],
             due_date=due_date,
-            status=TaskStatus(data["status"])
+            status=TaskStatus(data["status"]),
         )
 
-    # Read all tasks from JSON
+    # ---------- public API ----------
+    def add(self, task: Task) -> Task:
+        """Assign a never-reused ID, save the task, and return it."""
+        state = self._read()
+        task.task_id = state["next_id"]
+        state["next_id"] += 1
+        state["tasks"].append(self._task_to_dict(task))
+        self._write(state)
+        return task
+
     def get_all(self) -> list[Task]:
-        with open(self.file_path, "r", encoding="utf-8") as file:
-            data = json.load(file)
+        return [self._dict_to_task(item) for item in self._read()["tasks"]]
 
-        return [self._dict_to_task(item) for item in data]
-
-    # Save all tasks to JSON
-    def _save_all(self, tasks: list[Task]) -> None:
-        data = [self._task_to_dict(task) for task in tasks]
-
-        with open(self.file_path, "w", encoding="utf-8") as file:
-            json.dump(data, file, indent=4)
-
-    # Add a new task
-    def add(self, task: Task) -> None:
-        tasks = self.get_all()
-
-        if any(existing.task_id == task.task_id for existing in tasks):
-            raise ValueError("Task ID already exists")
-
-        tasks.append(task)
-        self._save_all(tasks)
-
-    # Retrieve a task by ID
     def get_by_id(self, task_id: int) -> Task | None:
-        tasks = self.get_all()
-
-        for task in tasks:
-            if task.task_id == task_id:
-                return task
-
+        for item in self._read()["tasks"]:
+            if item["task_id"] == task_id:
+                return self._dict_to_task(item)
         return None
 
-    # Update an existing task
     def update(self, updated_task: Task) -> bool:
-        tasks = self.get_all()
-
-        for index, task in enumerate(tasks):
-            if task.task_id == updated_task.task_id:
-                tasks[index] = updated_task
-                self._save_all(tasks)
+        state = self._read()
+        for index, item in enumerate(state["tasks"]):
+            if item["task_id"] == updated_task.task_id:
+                state["tasks"][index] = self._task_to_dict(updated_task)
+                self._write(state)
                 return True
-
         return False
 
-    # Delete a task
     def delete(self, task_id: int) -> bool:
-        tasks = self.get_all()
-
-        updated_tasks = [
-            task for task in tasks
-            if task.task_id != task_id
-        ]
-
-        if len(updated_tasks) == len(tasks):
+        state = self._read()
+        remaining = [t for t in state["tasks"] if t["task_id"] != task_id]
+        if len(remaining) == len(state["tasks"]):
             return False
-
-        self._save_all(updated_tasks)
+        state["tasks"] = remaining
+        self._write(state)
         return True

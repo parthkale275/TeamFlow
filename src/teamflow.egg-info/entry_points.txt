@@ -1,0 +1,2 @@
+[console_scripts]
+teamflow = teamflow.main:main

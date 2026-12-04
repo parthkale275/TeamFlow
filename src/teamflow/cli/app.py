@@ -1,7 +1,7 @@
 
 from teamflow.models.task import TaskStatus
 from teamflow.services.task_service import TaskService
-
+from teamflow.exceptions import TaskNotFoundError, TeamFlowError
 
 def run_cli(service: TaskService) -> None:
 
@@ -56,15 +56,8 @@ def run_cli(service: TaskService) -> None:
                 task_id = int(input("Enter task ID: "))
                 new_title = input("Enter new title: ")
 
-                updated = service.update_task_title(
-                    task_id,
-                    new_title
-                )
-
-                if updated:
-                    print("Task title updated successfully.")
-                else:
-                    print("Task not found.")
+                service.update_task_title(task_id, new_title)
+                print("Task title updated successfully.")
 
             elif choice == "4":
                 task_id = int(input("Enter task ID: "))
@@ -72,27 +65,20 @@ def run_cli(service: TaskService) -> None:
 
                 status_value = input("Enter new status: ").strip()
 
-                new_status = TaskStatus(status_value)
+                try:
+                    new_status = TaskStatus(status_value)
+                except ValueError:
+                    print("Invalid status. Use: pending, in_progress, completed")
+                    continue
 
-                updated = service.update_task_status(
-                    task_id,
-                    new_status
-                )
-
-                if updated:
-                    print("Task status updated successfully.")
-                else:
-                    print("Task not found.")
+                service.update_task_status(task_id, new_status)
+                print("Task status updated successfully.")
 
             elif choice == "5":
                 task_id = int(input("Enter task ID: "))
 
-                deleted = service.delete_task(task_id)
-
-                if deleted:
-                    print("Task deleted successfully.")
-                else:
-                    print("Task not found.")
+                service.delete_task(task_id)
+                print("Task deleted successfully.")
 
             elif choice == "6":
                 print("Thank you for using TeamFlow!")
@@ -101,5 +87,7 @@ def run_cli(service: TaskService) -> None:
             else:
                 print("Invalid choice. Please select 1-6.")
 
-        except ValueError as error:
+        except TaskNotFoundError:
+            print("Task not found.")
+        except (ValueError, TeamFlowError) as error:
             print(f"Invalid input: {error}")

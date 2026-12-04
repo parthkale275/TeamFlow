@@ -12,7 +12,7 @@ class TaskStatus(Enum):
 class Task:
     def __init__(
         self,
-        task_id: int,
+        task_id: int | None,
         title: str,
         description: str,
         workspace_id: int,
