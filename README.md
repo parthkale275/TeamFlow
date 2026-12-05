@@ -1,41 +1,180 @@
+
 # TeamFlow
 
-A team-based task management backend built with Python and FastAPI. It started as a command-line app and is being developed step by step into a production-style backend.
+A team-based task management backend built with Python, FastAPI, and PostgreSQL. It started as a command-line application and is evolving into a production-style backend with modular architecture, database persistence, and automated testing.
 
-## Features (current)
+## Features
 
 - Create, view, update, and delete tasks
 - Task statuses: `pending`, `in_progress`, `completed`
-- REST API built with FastAPI (auto-generated docs at `/docs`)
+- REST API built with FastAPI
 - Interactive command-line interface
-- JSON file storage (PostgreSQL coming next)
-- Automated tests with pytest
+- PostgreSQL persistence using SQLAlchemy
+- Database schema management with Alembic migrations
+- JSON file storage as an alternative repository implementation
+- Repository pattern for interchangeable storage backends
+- Pydantic request and response validation
+- Centralized exception handling
+- Automated tests using pytest
+- Separate PostgreSQL test database for integration tests
+- Docker Compose for local PostgreSQL setup
 
 ## Architecture
 
-```
-CLI / API  ->  Service  ->  Repository (interface)  ->  Storage
-                 |
-               Models
+```text
+                  CLI
+                   |
+                   v
+API ----------> Service
+                   |
+                   v
+          Repository Protocol
+              /        \
+             /          \
+     JSON Repository   PostgreSQL Repository
+                            |
+                            v
+                       SQLAlchemy
+                            |
+                            v
+                        PostgreSQL
 ```
 
-- **Models** - `Task` and `TaskStatus`, with validation
-- **Repositories** - persistence behind an interface, so storage can be swapped
-- **Services** - business logic, raises custom exceptions
-- **API** - FastAPI routes and Pydantic schemas
-- **CLI** - terminal interface
+### Project structure
+
+```text
+TeamFlow/
+├── src/teamflow/
+│   ├── api/
+│   │   ├── routes/
+│   │   ├── schemas/
+│   │   ├── dependencies.py
+│   │   └── main.py
+│   ├── cli/
+│   ├── config/
+│   │   └── settings.py
+│   ├── db/
+│   │   ├── models.py
+│   │   └── session.py
+│   ├── models/
+│   ├── repositories/
+│   │   ├── base.py
+│   │   ├── task_repository.py
+│   │   └── postgres_task_repository.py
+│   ├── services/
+│   └── exceptions.py
+├── migrations/
+│   └── versions/
+├── tests/
+├── data/
+├── docker-compose.yml
+├── alembic.ini
+├── pyproject.toml
+└── README.md
+```
+
+### Architecture components
+
+- **Models:** Domain entities such as `Task` and `TaskStatus`, with validation.
+- **Repositories:** Persistence implementations following a common repository protocol.
+- **Services:** Business logic independent of the storage implementation.
+- **API:** FastAPI routes, Pydantic schemas, and dependency injection.
+- **Database:** SQLAlchemy ORM models, sessions, and PostgreSQL connectivity.
+- **Migrations:** Alembic-managed database schema changes.
+- **CLI:** Command-line interface for task management.
 
 ## Getting started
 
-Requires Python 3.10+.
+### Requirements
+
+- Python 3.10+
+- Docker and Docker Compose
+- PostgreSQL 16 (provided through Docker Compose)
+
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/parthkale275/TeamFlow.git
 cd TeamFlow
-python -m venv venv
-source venv/bin/activate
+```
+
+### 2. Create a virtual environment
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+```
+
+### 3. Install dependencies
+
+```bash
 pip install -e ".[dev]"
 ```
+
+### 4. Configure environment variables
+
+Create a local `.env` file:
+
+```bash
+cp .env.example .env
+```
+
+Configure the database credentials and connection URLs:
+
+```env
+POSTGRES_DB=teamflow
+POSTGRES_USER=teamflow_user
+POSTGRES_PASSWORD=your_password
+
+DATABASE_URL=postgresql+psycopg://teamflow_user:your_password@localhost:5432/teamflow
+
+TEST_DATABASE_URL=postgresql+psycopg://teamflow_user:your_password@localhost:5432/teamflow_test
+```
+
+Use your own local password. Never commit `.env` or actual credentials.
+
+### 5. Start PostgreSQL
+
+```bash
+docker compose up -d
+```
+
+Check that the database is healthy:
+
+```bash
+docker compose ps
+```
+
+### 6. Create the test database
+
+Connect to PostgreSQL:
+
+```bash
+docker compose exec postgres psql -U teamflow_user -d postgres
+```
+
+Create the dedicated test database:
+
+```sql
+CREATE DATABASE teamflow_test OWNER teamflow_user;
+\q
+```
+
+This step is only required when setting up the environment for the first time.
+
+### 7. Apply database migrations
+
+```bash
+alembic upgrade head
+```
+
+Check the current migration:
+
+```bash
+alembic current
+```
+
+## Running the application
 
 ### Run the API
 
@@ -43,7 +182,9 @@ pip install -e ".[dev]"
 uvicorn teamflow.api.main:app --reload
 ```
 
-Then open http://127.0.0.1:8000/docs for the interactive API docs.
+Open the interactive API documentation:
+
+http://127.0.0.1:8000/docs
 
 ### Run the CLI
 
@@ -51,13 +192,59 @@ Then open http://127.0.0.1:8000/docs for the interactive API docs.
 teamflow
 ```
 
-### Run the tests
+The CLI uses the JSON repository, while the FastAPI application currently uses PostgreSQL.
+
+## Database management
+
+TeamFlow uses SQLAlchemy for database operations and Alembic for schema migrations.
+
+### Create a migration
+
+After modifying the SQLAlchemy models:
 
 ```bash
-pytest
+alembic revision --autogenerate -m "describe your changes"
 ```
 
-By default, data is stored in `data/tasks.json`. Set the `TEAMFLOW_DATA_FILE` environment variable to use a different file.
+Review the generated migration before applying it.
+
+### Apply migrations
+
+```bash
+alembic upgrade head
+```
+
+### Roll back one migration
+
+```bash
+alembic downgrade -1
+```
+
+### Check migration status
+
+```bash
+alembic current
+alembic history
+```
+
+## Running tests
+
+Run the complete test suite:
+
+```bash
+pytest -v
+```
+
+The test suite covers:
+
+- CLI functionality
+- Service-layer business logic
+- JSON repository operations
+- FastAPI endpoints and validation
+- PostgreSQL repository CRUD operations
+- FastAPI integration with PostgreSQL
+
+PostgreSQL integration tests use a separate `teamflow_test` database. Each test runs inside an isolated transaction that is rolled back afterward.
 
 ## API endpoints
 
@@ -75,10 +262,24 @@ By default, data is stored in `data/tasks.json`. Set the `TEAMFLOW_DATA_FILE` en
 
 - [x] CLI with JSON persistence
 - [x] REST API with FastAPI
-- [ ] PostgreSQL with SQLAlchemy and Alembic
+- [x] Repository pattern and service layer
+- [x] PostgreSQL integration with SQLAlchemy
+- [x] Database migrations with Alembic
+- [x] Separate PostgreSQL integration testing
 - [ ] Authentication (JWT, password hashing)
-- [ ] Workspaces, memberships, assignment, comments, permissions
+- [ ] Workspaces, memberships, assignment, comments, and permissions
 - [ ] Redis caching and rate limiting
-- [ ] Docker and CI/CD with GitHub Actions
+- [ ] Dockerized application and CI/CD with GitHub Actions
 - [ ] Cloud deployment
 - [ ] AI feature (natural-language task creation)
+
+## Tech stack
+
+- **Language:** Python
+- **API:** FastAPI
+- **Validation:** Pydantic
+- **Database:** PostgreSQL
+- **ORM:** SQLAlchemy
+- **Migrations:** Alembic
+- **Testing:** pytest
+- **Infrastructure:** Docker Compose

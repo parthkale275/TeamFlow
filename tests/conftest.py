@@ -1,20 +1,95 @@
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
 
 from teamflow.api.dependencies import get_task_service
 from teamflow.api.main import app
+from teamflow.config.settings import settings
+from teamflow.db.models import Base
+from teamflow.repositories.postgres_task_repository import PostgresTaskRepository
 from teamflow.repositories.task_repository import TaskRepository
 from teamflow.services.task_service import TaskService
 
 
 @pytest.fixture
 def client(tmp_path):
+    """API client using the JSON repository."""
     repository = TaskRepository(tmp_path / "tasks.json")
     service = TaskService(repository)
 
     app.dependency_overrides[get_task_service] = lambda: service
 
-    with TestClient(app) as test_client:
-        yield test_client
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()
 
-    app.dependency_overrides.clear()
+
+@pytest.fixture(scope="session")
+def test_engine():
+    """Engine connected exclusively to the dedicated test database."""
+    test_url = make_url(settings.TEST_DATABASE_URL)
+    development_url = make_url(settings.DATABASE_URL)
+
+    # Safety checks: never run tests against the development database.
+    if test_url == development_url:
+        raise RuntimeError("Test database URL must differ from development URL")
+
+    if not test_url.database or not test_url.database.endswith("_test"):
+        raise RuntimeError("Test database name must end with '_test'")
+
+    engine = create_engine(
+        settings.TEST_DATABASE_URL,
+        pool_pre_ping=True,
+    )
+
+    Base.metadata.create_all(bind=engine)
+
+    yield engine
+
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
+@pytest.fixture
+def db_session(test_engine):
+    """Give each test a transaction that is rolled back afterward."""
+    connection = test_engine.connect()
+    outer_transaction = connection.begin()
+
+    session = Session(
+        bind=connection,
+        join_transaction_mode="create_savepoint",
+        expire_on_commit=False,
+    )
+
+    try:
+        yield session
+    finally:
+        session.close()
+        outer_transaction.rollback()
+        connection.close()
+
+
+@pytest.fixture
+def postgres_repository(db_session):
+    return PostgresTaskRepository(db_session)
+
+
+@pytest.fixture
+def postgres_client(db_session):
+    """API client using the PostgreSQL repository."""
+    repository = PostgresTaskRepository(db_session)
+    service = TaskService(repository)
+
+    app.dependency_overrides[get_task_service] = lambda: service
+
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()
