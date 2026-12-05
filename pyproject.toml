@@ -6,6 +6,9 @@ build-backend = "setuptools.build_meta"
 name = "teamflow"
 version = "0.1.0"
 requires-python = ">=3.10"
+dependencies = [
+    "fastapi[standard]>=0.115"
+]
 
 [project.scripts]
 teamflow = "teamflow.main:main"
@@ -15,3 +18,9 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "httpx>=0.27"
+]
