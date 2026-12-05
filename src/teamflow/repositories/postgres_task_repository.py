@@ -55,9 +55,34 @@ class PostgresTaskRepository:
             self.db.rollback()
             raise StorageError("Database operation failed") from error
 
-    def get_all(self) -> list[Task]:
+
+    def get_all(
+        self,
+        status: TaskStatus | None = None,
+        workspace_id: int | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Task]:
         try:
-            statement = select(TaskRow).order_by(TaskRow.task_id)
+            statement = select(TaskRow)
+
+            if status is not None:
+                statement = statement.where(
+                    TaskRow.status == status.value
+                )
+
+            if workspace_id is not None:
+                statement = statement.where(
+                    TaskRow.workspace_id == workspace_id
+                )
+
+            statement = statement.order_by(TaskRow.task_id)
+
+            if limit is not None:
+                statement = statement.limit(limit)
+
+            statement = statement.offset(offset)
+
             rows = self.db.scalars(statement).all()
 
             return [self._row_to_task(row) for row in rows]
@@ -65,6 +90,7 @@ class PostgresTaskRepository:
         except SQLAlchemyError as error:
             self.db.rollback()
             raise StorageError("Database operation failed") from error
+
 
     def get_by_id(self, task_id: int) -> Task | None:
         try:

@@ -6,7 +6,6 @@ def test_postgres_api_create_task(postgres_client):
             "title": "PostgreSQL API task",
             "description": "Created through FastAPI",
             "workspace_id": 1,
-            "created_by": 1,
         },
     )
 
@@ -25,7 +24,6 @@ def test_postgres_api_get_tasks(postgres_client):
             "title": "Fetch me",
             "description": "",
             "workspace_id": 1,
-            "created_by": 1,
         },
     )
 
@@ -44,7 +42,6 @@ def test_postgres_api_update_task(postgres_client):
             "title": "Original title",
             "description": "",
             "workspace_id": 1,
-            "created_by": 1,
         },
     )
 
@@ -66,7 +63,6 @@ def test_postgres_api_delete_task(postgres_client):
             "title": "Delete me",
             "description": "",
             "workspace_id": 1,
-            "created_by": 1,
         },
     )
 
@@ -87,8 +83,140 @@ def test_postgres_api_invalid_task(postgres_client):
             "title": "   ",
             "description": "",
             "workspace_id": 1,
-            "created_by": 1,
         },
     )
 
     assert response.status_code == 422
+
+
+def test_postgres_filter_tasks_by_status(postgres_client):
+    pending_task = postgres_client.post(
+        "/tasks",
+        json={
+            "title": "Pending task",
+            "description": "",
+            "workspace_id": 1,
+        },
+    ).json()
+
+    completed_task = postgres_client.post(
+        "/tasks",
+        json={
+            "title": "Completed task",
+            "description": "",
+            "workspace_id": 1,
+        },
+    ).json()
+
+    postgres_client.patch(
+        f"/tasks/{completed_task['task_id']}/status",
+        json={"status": "completed"},
+    )
+
+    response = postgres_client.get("/tasks?status=pending")
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["task_id"] == pending_task["task_id"]
+
+
+def test_postgres_filter_tasks_by_workspace(postgres_client):
+    postgres_client.post(
+        "/tasks",
+        json={
+            "title": "Workspace 1 task",
+            "description": "",
+            "workspace_id": 1,
+        },
+    )
+
+    postgres_client.post(
+        "/tasks",
+        json={
+            "title": "Workspace 2 task",
+            "description": "",
+            "workspace_id": 2,
+        },
+    )
+
+    response = postgres_client.get("/tasks?workspace_id=1")
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["title"] == "Workspace 1 task"
+
+
+def test_postgres_filter_tasks_by_status_and_workspace(postgres_client):
+    matching_task = postgres_client.post(
+        "/tasks",
+        json={
+            "title": "Matching task",
+            "description": "",
+            "workspace_id": 1,
+        },
+    ).json()
+
+    other_workspace_task = postgres_client.post(
+        "/tasks",
+        json={
+            "title": "Other workspace task",
+            "description": "",
+            "workspace_id": 2,
+        },
+    ).json()
+
+    postgres_client.patch(
+        f"/tasks/{other_workspace_task['task_id']}/status",
+        json={"status": "completed"},
+    )
+
+    response = postgres_client.get(
+        "/tasks?status=pending&workspace_id=1"
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["task_id"] == matching_task["task_id"]
+
+
+def test_postgres_task_pagination(postgres_client):
+    created_tasks = []
+
+    for i in range(5):
+        response = postgres_client.post(
+            "/tasks",
+            json={
+                "title": f"Task {i}",
+                "description": "",
+                "workspace_id": 1,
+            },
+        )
+        created_tasks.append(response.json())
+
+    response = postgres_client.get("/tasks?limit=2&offset=1")
+
+    assert response.status_code == 200
+    assert len(response.json()) == 2
+
+    expected_ids = [
+        created_tasks[1]["task_id"],
+        created_tasks[2]["task_id"],
+    ]
+
+    actual_ids = [task["task_id"] for task in response.json()]
+
+    assert actual_ids == expected_ids
+
+
+def test_postgres_invalid_task_query_parameters(postgres_client):
+    invalid_queries = [
+        "/tasks?limit=0",
+        "/tasks?limit=101",
+        "/tasks?offset=-1",
+        "/tasks?status=invalid",
+        "/tasks?workspace_id=0",
+    ]
+
+    for query in invalid_queries:
+        response = postgres_client.get(query)
+        assert response.status_code == 422

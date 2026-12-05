@@ -85,8 +85,35 @@ class TaskRepository:
         self._write(state)
         return task
 
-    def get_all(self) -> list[Task]:
-        return [self._dict_to_task(item) for item in self._read()["tasks"]]
+
+    def get_all(
+        self,
+        status: TaskStatus | None = None,
+        workspace_id: int | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Task]:
+        tasks = self._read()["tasks"]
+
+        if status is not None:
+            tasks = [
+                task for task in tasks
+                if task["status"] == status.value
+            ]
+
+        if workspace_id is not None:
+            tasks = [
+                task for task in tasks
+                if task["workspace_id"] == workspace_id
+            ]
+
+        tasks = tasks[offset:]
+
+        if limit is not None:
+            tasks = tasks[:limit]
+
+        return [self._dict_to_task(item) for item in tasks]
+
 
     def get_by_id(self, task_id: int) -> Task | None:
         for item in self._read()["tasks"]:

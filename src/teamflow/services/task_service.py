@@ -28,8 +28,21 @@ class TaskService:
         )
         return self.repository.add(task)
 
-    def get_all_tasks(self) -> list[Task]:
-        return self.repository.get_all()
+
+    def get_all_tasks(
+        self,
+        status: TaskStatus | None = None,
+        workspace_id: int | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[Task]:
+        return self.repository.get_all(
+            status=status,
+            workspace_id=workspace_id,
+            limit=limit,
+            offset=offset,
+        )
+
 
     def get_task(self, task_id: int) -> Task:
         task = self.repository.get_by_id(task_id)

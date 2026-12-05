@@ -6,10 +6,10 @@ from teamflow.models.task import TaskStatus
 
 class TaskCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
     title: str = Field(min_length=1, max_length=200)
     description: str = ""
     workspace_id: int = Field(gt=0)
-    created_by: int = Field(gt=0)
 
 
 class TaskResponse(BaseModel):

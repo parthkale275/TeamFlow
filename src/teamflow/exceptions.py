@@ -14,3 +14,10 @@ class TaskNotFoundError(TeamFlowError):
 
 class StorageError(TeamFlowError):
     """The data file is unreadable or corrupt."""
+
+class EmailAlreadyRegistered(TeamFlowError):
+    """An account with this email already exists."""
+
+
+class InvalidCredentials(TeamFlowError):
+    """Email or password is incorrect."""

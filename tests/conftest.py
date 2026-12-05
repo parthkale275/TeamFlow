@@ -20,15 +20,26 @@ from teamflow.db.models import Base
 from teamflow.repositories.postgres_task_repository import PostgresTaskRepository
 from teamflow.repositories.task_repository import TaskRepository
 from teamflow.services.task_service import TaskService
+from teamflow.db.session import get_db
+from teamflow.models.user import User
+from teamflow.api.dependencies import get_task_service, get_current_user
 
 
 @pytest.fixture
 def client(tmp_path):
-    """API client using the JSON repository."""
+    """API client using the JSON repository and an authenticated test user."""
+
     repository = TaskRepository(tmp_path / "tasks.json")
     service = TaskService(repository)
 
+    test_user = User(
+        user_id=1,
+        email="test@example.com",
+        password_hash="not-used",
+    )
+
     app.dependency_overrides[get_task_service] = lambda: service
+    app.dependency_overrides[get_current_user] = lambda: test_user
 
     try:
         with TestClient(app) as test_client:
@@ -92,13 +103,49 @@ def postgres_repository(db_session):
     return PostgresTaskRepository(db_session)
 
 
+
 @pytest.fixture
-def postgres_client(db_session):
-    """API client using the PostgreSQL repository."""
+def real_auth_postgres_client(db_session):
+    """API client using PostgreSQL and real JWT authentication."""
+
     repository = PostgresTaskRepository(db_session)
     service = TaskService(repository)
 
+    def override_get_db():
+        yield db_session
+
     app.dependency_overrides[get_task_service] = lambda: service
+    app.dependency_overrides[get_db] = override_get_db
+
+    # Intentionally do NOT override get_current_user.
+    # Authentication must happen through the actual JWT dependency.
+
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def postgres_client(db_session):
+    """API client using PostgreSQL with a test user."""
+
+    repository = PostgresTaskRepository(db_session)
+    service = TaskService(repository)
+
+    test_user = User(
+        user_id=1,
+        email="test@example.com",
+        password_hash="not-used",
+    )
+
+    def override_get_db():
+        yield db_session
+
+    app.dependency_overrides[get_task_service] = lambda: service
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = lambda: test_user
 
     try:
         with TestClient(app) as test_client:

@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Response
-
-from teamflow.api.dependencies import get_task_service
+from fastapi import APIRouter, Depends, HTTPException, status, Response, Query
+from teamflow.models.task import TaskStatus
+from teamflow.api.dependencies import get_task_service, get_current_user
 from teamflow.exceptions import TaskNotFoundError, ValidationError
+from teamflow.models.user import User
 from teamflow.services.task_service import TaskService
 from teamflow.api.schemas.task import (
     TaskCreate,
@@ -16,11 +17,22 @@ router = APIRouter(
 )
 
 
+
 @router.get("", response_model=list[TaskResponse])
 def get_all_tasks(
-    service: TaskService = Depends(get_task_service)
+    status: TaskStatus | None = None,
+    workspace_id: int | None = Query(default=None, gt=0),
+    limit: int = Query(default=100, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    service: TaskService = Depends(get_task_service),
 ):
-    return service.get_all_tasks()
+    return service.get_all_tasks(
+        status=status,
+        workspace_id=workspace_id,
+        limit=limit,
+        offset=offset,
+    )
+
 
 
 @router.get("/{task_id}", response_model=TaskResponse)
@@ -35,12 +47,16 @@ def get_task(
     response_model=TaskResponse,
     status_code=status.HTTP_201_CREATED
 )
-def create_task(task_data: TaskCreate, service: TaskService = Depends(get_task_service)):
+def create_task(
+    task_data: TaskCreate,
+    service: TaskService = Depends(get_task_service),
+    current_user: User = Depends(get_current_user),
+):
     return service.create_task(
         title=task_data.title,
         description=task_data.description,
         workspace_id=task_data.workspace_id,
-        created_by=task_data.created_by,
+        created_by=current_user.user_id,
     )
 
 
