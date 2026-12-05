@@ -124,11 +124,11 @@ Configure the database credentials and connection URLs:
 ```env
 POSTGRES_DB=teamflow
 POSTGRES_USER=teamflow_user
-POSTGRES_PASSWORD=your_password
+POSTGRES_PASSWORD=change_me
 
-DATABASE_URL=postgresql+psycopg://teamflow_user:your_password@localhost:5432/teamflow
+DATABASE_URL=postgresql+psycopg://teamflow_user:change_med@localhost:5432/teamflow
 
-TEST_DATABASE_URL=postgresql+psycopg://teamflow_user:your_password@localhost:5432/teamflow_test
+TEST_DATABASE_URL=postgresql+psycopg://teamflow_user:change_me@localhost:5432/teamflow_test
 ```
 
 Use your own local password. Ensure the password in both connection URLs matches POSTGRES_PASSWORD.

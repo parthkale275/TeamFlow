@@ -1,3 +1,11 @@
+import os
+
+# Lets non-Postgres tests import the app without a .env (e.g. in CI).
+# Never connects: the engine is lazy and these tests use fake repos.
+os.environ.setdefault(
+    "DATABASE_URL",
+    "postgresql+psycopg://placeholder:placeholder@localhost:5432/placeholder",
+)
 
 import pytest
 from fastapi.testclient import TestClient
@@ -32,7 +40,7 @@ def client(tmp_path):
 @pytest.fixture(scope="session")
 def test_engine():
     """Engine connected exclusively to the dedicated test database."""
-    
+
     if not settings.TEST_DATABASE_URL:
         pytest.skip("TEST_DATABASE_URL not set; skipping PostgreSQL tests")
 
