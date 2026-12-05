@@ -131,9 +131,13 @@ DATABASE_URL=postgresql+psycopg://teamflow_user:your_password@localhost:5432/tea
 TEST_DATABASE_URL=postgresql+psycopg://teamflow_user:your_password@localhost:5432/teamflow_test
 ```
 
-Use your own local password. Never commit `.env` or actual credentials.
+Use your own local password. Ensure the password in both connection URLs matches POSTGRES_PASSWORD.
+
+Never commit `.env` or actual credentials.
 
 ### 5. Start PostgreSQL
+
+Start the PostgreSQL container:
 
 ```bash
 docker compose up -d
@@ -145,24 +149,26 @@ Check that the database is healthy:
 docker compose ps
 ```
 
-### 6. Create the test database
+PostgreSQL is accessible locally at localhost:5432.
 
-Connect to PostgreSQL:
+
+### 6. Initialize the test database
+
+The project includes docker/init-test-db.sql, which automatically creates the dedicated teamflow_test database when PostgreSQL initializes a new Docker data volume.
+
+For an existing Docker volume, the initialization script does not run again. If the test database does not already exist, create it manually once:
 
 ```bash
-docker compose exec postgres psql -U teamflow_user -d postgres
+docker compose exec postgres psql -U teamflow_user -d postgres \
+  -c "CREATE DATABASE teamflow_test OWNER teamflow_user;"
 ```
 
-Create the dedicated test database:
+If teamflow_test already exists, skip this step.
 
-```sql
-CREATE DATABASE teamflow_test OWNER teamflow_user;
-\q
-```
-
-This step is only required when setting up the environment for the first time.
 
 ### 7. Apply database migrations
+
+Apply the migrations to the development database:
 
 ```bash
 alembic upgrade head
@@ -173,6 +179,13 @@ Check the current migration:
 ```bash
 alembic current
 ```
+
+Verify that the database schema matches the SQLAlchemy models:
+
+```bash
+alembic check
+```
+
 
 ## Running the application
 
@@ -225,6 +238,7 @@ alembic downgrade -1
 ```bash
 alembic current
 alembic history
+alembic check
 ```
 
 ## Running tests

@@ -32,6 +32,10 @@ def client(tmp_path):
 @pytest.fixture(scope="session")
 def test_engine():
     """Engine connected exclusively to the dedicated test database."""
+    
+    if not settings.TEST_DATABASE_URL:
+        pytest.skip("TEST_DATABASE_URL not set; skipping PostgreSQL tests")
+
     test_url = make_url(settings.TEST_DATABASE_URL)
     development_url = make_url(settings.DATABASE_URL)
 
