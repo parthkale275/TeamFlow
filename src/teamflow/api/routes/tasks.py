@@ -35,40 +35,18 @@ def get_task(
     response_model=TaskResponse,
     status_code=status.HTTP_201_CREATED
 )
-def create_task(
-    task_data: TaskCreate,
-    service: TaskService = Depends(get_task_service)
-):
-    try:
-        return service.create_task(
-            title=task_data.title,
-            description=task_data.description,
-            workspace_id=task_data.workspace_id,
-            created_by=task_data.created_by
-        )
-    except ValidationError as error:
-        raise HTTPException(
-            status_code=400,
-            detail=str(error)
-        ) from error
+def create_task(task_data: TaskCreate, service: TaskService = Depends(get_task_service)):
+    return service.create_task(
+        title=task_data.title,
+        description=task_data.description,
+        workspace_id=task_data.workspace_id,
+        created_by=task_data.created_by,
+    )
 
 
 @router.patch("/{task_id}/title", response_model=TaskResponse)
-def update_task_title(
-    task_id: int,
-    task_data: TaskTitleUpdate,
-    service: TaskService = Depends(get_task_service)
-):
-    try:
-        return service.update_task_title(
-            task_id,
-            task_data.title
-        )
-    except ValueError as error:
-        raise HTTPException(
-            status_code=400,
-            detail=str(error)
-        ) from error
+def update_task_title(task_id: int, task_data: TaskTitleUpdate, service: TaskService = Depends(get_task_service)):
+    return service.update_task_title(task_id, task_data.title)
 
 
 @router.patch("/{task_id}/status", response_model=TaskResponse)

@@ -126,3 +126,36 @@ def test_delete_nonexistent_task(client):
     response = client.delete("/tasks/999")
 
     assert response.status_code == 404
+
+def test_create_task_whitespace_title(client):
+    response = client.post(
+        "/tasks",
+        json={"title": "   ", "description": "", "workspace_id": 1, "created_by": 1},
+    )
+    assert response.status_code == 422
+
+
+def test_create_task_title_is_trimmed(client):
+    response = client.post(
+        "/tasks",
+        json={"title": "  Trim me  ", "description": "", "workspace_id": 1, "created_by": 1},
+    )
+    assert response.status_code == 201
+    assert response.json()["title"] == "Trim me"
+
+
+def test_update_title_whitespace_rejected(client):
+    task = client.post(
+        "/tasks",
+        json={"title": "Old", "description": "", "workspace_id": 1, "created_by": 1},
+    ).json()
+    response = client.patch(f"/tasks/{task['task_id']}/title", json={"title": "   "})
+    assert response.status_code == 422
+
+
+def test_unknown_field_rejected(client):
+    response = client.post(
+        "/tasks",
+        json={"title": "x", "description": "", "workspace_id": 1, "created_by": 1, "foo": 1},
+    )
+    assert response.status_code == 422

@@ -18,3 +18,5 @@ data/*.json
 # IDE
 .vscode/
 .idea/
+
+*.egg-info/
