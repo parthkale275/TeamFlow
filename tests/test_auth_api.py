@@ -1,3 +1,30 @@
+from datetime import datetime, timedelta, timezone
+
+import jwt
+from sqlalchemy import delete
+
+from teamflow.config.settings import settings
+from teamflow.db.models import UserRow
+
+def create_test_token(
+    subject: str,
+    secret: str | None = None,
+    expires_delta: timedelta = timedelta(minutes=5),
+):
+    now = datetime.now(timezone.utc)
+
+    payload = {
+        "sub": subject,
+        "iat": now,
+        "exp": now + expires_delta,
+    }
+
+    return jwt.encode(
+        payload,
+        secret or settings.JWT_SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+
 
 def test_register_user(real_auth_postgres_client):
     response = real_auth_postgres_client.post(
@@ -143,6 +170,99 @@ def test_get_me_with_invalid_token(real_auth_postgres_client):
     response = real_auth_postgres_client.get(
         "/auth/me",
         headers={"Authorization": "Bearer invalid.token.value"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_register_invalid_email(real_auth_postgres_client):
+    response = real_auth_postgres_client.post(
+        "/auth/register",
+        json={
+            "email": "not-an-email",
+            "password": "password123",
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_login_invalid_email(real_auth_postgres_client):
+    response = real_auth_postgres_client.post(
+        "/auth/login",
+        json={
+            "email": "not-an-email",
+            "password": "password123",
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_get_me_with_expired_token(real_auth_postgres_client):
+    token = create_test_token(
+        subject="1",
+        expires_delta=timedelta(minutes=-5),
+    )
+
+    response = real_auth_postgres_client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_get_me_with_wrong_signature(real_auth_postgres_client):
+    token = create_test_token(
+        subject="1",
+        secret="this-is-a-completely-wrong-secret-key",
+    )
+
+    response = real_auth_postgres_client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_get_me_with_non_numeric_subject(real_auth_postgres_client):
+    token = create_test_token(subject="not-a-number")
+
+    response = real_auth_postgres_client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_get_me_with_deleted_user(
+    real_auth_postgres_client,
+    db_session,
+):
+    register_response = real_auth_postgres_client.post(
+        "/auth/register",
+        json={
+            "email": "deleted@example.com",
+            "password": "password123",
+        },
+    )
+
+    assert register_response.status_code == 201
+
+    user_id = register_response.json()["user_id"]
+    token = create_test_token(subject=str(user_id))
+
+    # Delete the user from the same test database transaction.
+    db_session.execute(
+        delete(UserRow).where(UserRow.user_id == user_id)
+    )
+
+    response = real_auth_postgres_client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
     )
 
     assert response.status_code == 401

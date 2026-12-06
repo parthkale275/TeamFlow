@@ -88,3 +88,21 @@ def test_create_task_uses_authenticated_user(real_auth_postgres_client):
 
     assert task_response.status_code == 201
     assert task_response.json()["created_by"] == registered_user_id
+
+
+def test_all_task_endpoints_require_authentication(real_auth_postgres_client):
+    requests = [
+        ("GET", "/tasks"),
+        ("GET", "/tasks/1"),
+        ("PATCH", "/tasks/1/title"),
+        ("PATCH", "/tasks/1/status"),
+        ("DELETE", "/tasks/1"),
+    ]
+
+    for method, url in requests:
+        response = real_auth_postgres_client.request(method, url)
+
+        assert response.status_code == 401, (
+            f"{method} {url} should require authentication, "
+            f"but returned {response.status_code}"
+        )

@@ -6,14 +6,13 @@ os.environ.setdefault(
     "DATABASE_URL",
     "postgresql+psycopg://placeholder:placeholder@localhost:5432/placeholder",
 )
-
+os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret-key-not-for-production-use")
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-from teamflow.api.dependencies import get_task_service
 from teamflow.api.main import app
 from teamflow.config.settings import settings
 from teamflow.db.models import Base

@@ -13,21 +13,22 @@ from teamflow.api.schemas.task import (
 
 router = APIRouter(
     prefix="/tasks",
-    tags=["Tasks"]
+    tags=["Tasks"],
+    dependencies=[Depends(get_current_user)],
 )
 
 
 
 @router.get("", response_model=list[TaskResponse])
 def get_all_tasks(
-    status: TaskStatus | None = None,
+    task_status: TaskStatus | None = Query(default=None, alias="status"),
     workspace_id: int | None = Query(default=None, gt=0),
     limit: int = Query(default=100, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     service: TaskService = Depends(get_task_service),
 ):
     return service.get_all_tasks(
-        status=status,
+        status=task_status,
         workspace_id=workspace_id,
         limit=limit,
         offset=offset,

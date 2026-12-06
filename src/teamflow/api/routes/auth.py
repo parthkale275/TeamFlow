@@ -1,5 +1,5 @@
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 
 from teamflow.api.dependencies import get_auth_service, get_current_user
 from teamflow.api.schemas.auth import (
@@ -9,7 +9,6 @@ from teamflow.api.schemas.auth import (
     UserResponse,
 )
 from teamflow.config.settings import settings
-from teamflow.exceptions import EmailAlreadyRegistered, InvalidCredentials
 from teamflow.models.user import User
 from teamflow.security import create_access_token
 from teamflow.services.auth_service import AuthService
@@ -30,16 +29,10 @@ def register(
     user_data: RegisterRequest,
     service: AuthService = Depends(get_auth_service),
 ):
-    try:
-        return service.register(
-            email=user_data.email,
-            password=user_data.password,
-        )
-    except EmailAlreadyRegistered as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
+    return service.register(
+        email=user_data.email,
+        password=user_data.password,
+    )
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -47,17 +40,10 @@ def login(
     credentials: LoginRequest,
     service: AuthService = Depends(get_auth_service),
 ):
-    try:
-        user = service.login(
-            email=credentials.email,
-            password=credentials.password,
-        )
-    except InvalidCredentials as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from exc
+    user = service.login(
+        email=credentials.email,
+        password=credentials.password,
+    )
 
     token = create_access_token(user.user_id)
 

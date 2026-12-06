@@ -7,7 +7,11 @@ from teamflow.exceptions import (
 )
 from teamflow.models.user import User
 from teamflow.repositories.user_repository import UserRepository
-from teamflow.security import hash_password, verify_password
+from teamflow.security import (
+    DUMMY_PASSWORD_HASH,
+    hash_password,
+    verify_password,
+)
 
 
 class AuthService:
@@ -39,6 +43,7 @@ class AuthService:
         user = self.repository.get_by_email(email)
 
         if user is None:
+            verify_password(password, DUMMY_PASSWORD_HASH)
             raise InvalidCredentials("Invalid email or password")
 
         if not verify_password(password, user.password_hash):
