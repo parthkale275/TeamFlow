@@ -1,4 +1,8 @@
 
+from teamflow.models.workspace import Workspace
+from teamflow.repositories.workspace_repository import WorkspaceRepository
+
+
 def test_create_task_without_token_returns_401(real_auth_postgres_client):
     response = real_auth_postgres_client.post(
         "/tasks",
@@ -12,10 +16,10 @@ def test_create_task_without_token_returns_401(real_auth_postgres_client):
     assert response.status_code == 401
 
 
-
-def test_create_task_rejects_client_supplied_created_by(real_auth_postgres_client):
-    # Register a user.
-    real_auth_postgres_client.post(
+def test_create_task_rejects_client_supplied_created_by(
+    real_auth_postgres_client,
+):
+    register_response = real_auth_postgres_client.post(
         "/auth/register",
         json={
             "email": "clienttest@example.com",
@@ -23,7 +27,8 @@ def test_create_task_rejects_client_supplied_created_by(real_auth_postgres_clien
         },
     )
 
-    # Log in.
+    assert register_response.status_code == 201
+
     login_response = real_auth_postgres_client.post(
         "/auth/login",
         json={
@@ -32,9 +37,9 @@ def test_create_task_rejects_client_supplied_created_by(real_auth_postgres_clien
         },
     )
 
+    assert login_response.status_code == 200
     token = login_response.json()["access_token"]
 
-    # Try to create a task while supplying our own created_by.
     response = real_auth_postgres_client.post(
         "/tasks",
         headers={"Authorization": f"Bearer {token}"},
@@ -49,9 +54,10 @@ def test_create_task_rejects_client_supplied_created_by(real_auth_postgres_clien
     assert response.status_code == 422
 
 
-
-def test_create_task_uses_authenticated_user(real_auth_postgres_client):
-    # Register a user.
+def test_create_task_uses_authenticated_user(
+    real_auth_postgres_client,
+    db_session,
+):
     register_response = real_auth_postgres_client.post(
         "/auth/register",
         json={
@@ -63,7 +69,18 @@ def test_create_task_uses_authenticated_user(real_auth_postgres_client):
     assert register_response.status_code == 201
     registered_user_id = register_response.json()["user_id"]
 
-    # Log in and obtain a real JWT.
+    # Create a real workspace owned by the registered user.
+    workspace_repository = WorkspaceRepository(db_session)
+
+    workspace = workspace_repository.create(
+        Workspace(
+            workspace_id=None,
+            name="Authenticated User Workspace",
+            created_by=registered_user_id,
+        ),
+        owner_id=registered_user_id,
+    )
+
     login_response = real_auth_postgres_client.post(
         "/auth/login",
         json={
@@ -75,14 +92,13 @@ def test_create_task_uses_authenticated_user(real_auth_postgres_client):
     assert login_response.status_code == 200
     token = login_response.json()["access_token"]
 
-    # Create a task using that JWT.
     task_response = real_auth_postgres_client.post(
         "/tasks",
         headers={"Authorization": f"Bearer {token}"},
         json={
             "title": "My authenticated task",
             "description": "Created using JWT authentication",
-            "workspace_id": 1,
+            "workspace_id": workspace.workspace_id,
         },
     )
 
@@ -90,7 +106,9 @@ def test_create_task_uses_authenticated_user(real_auth_postgres_client):
     assert task_response.json()["created_by"] == registered_user_id
 
 
-def test_all_task_endpoints_require_authentication(real_auth_postgres_client):
+def test_all_task_endpoints_require_authentication(
+    real_auth_postgres_client,
+):
     requests = [
         ("GET", "/tasks"),
         ("GET", "/tasks/1"),

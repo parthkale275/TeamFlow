@@ -5,7 +5,7 @@ def test_postgres_api_create_task(postgres_client):
         json={
             "title": "PostgreSQL API task",
             "description": "Created through FastAPI",
-            "workspace_id": 1,
+            "workspace_id": postgres_client.workspace_one_id,
         },
     )
 
@@ -23,10 +23,11 @@ def test_postgres_api_get_tasks(postgres_client):
         json={
             "title": "Fetch me",
             "description": "",
-            "workspace_id": 1,
+            "workspace_id": postgres_client.workspace_one_id,
         },
     )
 
+    assert create_response.status_code == 201
     task_id = create_response.json()["task_id"]
 
     response = postgres_client.get("/tasks")
@@ -41,10 +42,11 @@ def test_postgres_api_update_task(postgres_client):
         json={
             "title": "Original title",
             "description": "",
-            "workspace_id": 1,
+            "workspace_id": postgres_client.workspace_one_id,
         },
     )
 
+    assert create_response.status_code == 201
     task_id = create_response.json()["task_id"]
 
     response = postgres_client.patch(
@@ -62,10 +64,11 @@ def test_postgres_api_delete_task(postgres_client):
         json={
             "title": "Delete me",
             "description": "",
-            "workspace_id": 1,
+            "workspace_id": postgres_client.workspace_one_id,
         },
     )
 
+    assert create_response.status_code == 201
     task_id = create_response.json()["task_id"]
 
     response = postgres_client.delete(f"/tasks/{task_id}")
@@ -82,7 +85,7 @@ def test_postgres_api_invalid_task(postgres_client):
         json={
             "title": "   ",
             "description": "",
-            "workspace_id": 1,
+            "workspace_id": postgres_client.workspace_one_id,
         },
     )
 
@@ -95,7 +98,7 @@ def test_postgres_filter_tasks_by_status(postgres_client):
         json={
             "title": "Pending task",
             "description": "",
-            "workspace_id": 1,
+            "workspace_id": postgres_client.workspace_one_id,
         },
     ).json()
 
@@ -104,7 +107,7 @@ def test_postgres_filter_tasks_by_status(postgres_client):
         json={
             "title": "Completed task",
             "description": "",
-            "workspace_id": 1,
+            "workspace_id": postgres_client.workspace_one_id,
         },
     ).json()
 
@@ -126,7 +129,7 @@ def test_postgres_filter_tasks_by_workspace(postgres_client):
         json={
             "title": "Workspace 1 task",
             "description": "",
-            "workspace_id": 1,
+            "workspace_id": postgres_client.workspace_one_id,
         },
     )
 
@@ -135,11 +138,13 @@ def test_postgres_filter_tasks_by_workspace(postgres_client):
         json={
             "title": "Workspace 2 task",
             "description": "",
-            "workspace_id": 2,
+            "workspace_id": postgres_client.workspace_two_id,
         },
     )
 
-    response = postgres_client.get("/tasks?workspace_id=1")
+    response = postgres_client.get(
+        f"/tasks?workspace_id={postgres_client.workspace_one_id}"
+    )
 
     assert response.status_code == 200
     assert len(response.json()) == 1
@@ -152,7 +157,7 @@ def test_postgres_filter_tasks_by_status_and_workspace(postgres_client):
         json={
             "title": "Matching task",
             "description": "",
-            "workspace_id": 1,
+            "workspace_id": postgres_client.workspace_one_id,
         },
     ).json()
 
@@ -161,7 +166,7 @@ def test_postgres_filter_tasks_by_status_and_workspace(postgres_client):
         json={
             "title": "Other workspace task",
             "description": "",
-            "workspace_id": 2,
+            "workspace_id": postgres_client.workspace_two_id,
         },
     ).json()
 
@@ -171,7 +176,7 @@ def test_postgres_filter_tasks_by_status_and_workspace(postgres_client):
     )
 
     response = postgres_client.get(
-        "/tasks?status=pending&workspace_id=1"
+        f"/tasks?status=pending&workspace_id={postgres_client.workspace_one_id}"
     )
 
     assert response.status_code == 200
@@ -188,9 +193,11 @@ def test_postgres_task_pagination(postgres_client):
             json={
                 "title": f"Task {i}",
                 "description": "",
-                "workspace_id": 1,
+                "workspace_id": postgres_client.workspace_one_id,
             },
         )
+
+        assert response.status_code == 201
         created_tasks.append(response.json())
 
     response = postgres_client.get("/tasks?limit=2&offset=1")
