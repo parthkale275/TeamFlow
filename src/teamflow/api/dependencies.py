@@ -10,14 +10,20 @@ from teamflow.repositories.user_repository import UserRepository
 from teamflow.services.task_service import TaskService
 from teamflow.services.auth_service import AuthService
 from teamflow.security import decode_access_token
-
+from teamflow.repositories.workspace_repository import WorkspaceRepository
+from teamflow.services.workspace_service import WorkspaceService
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def get_task_service(db: Session = Depends(get_db)) -> TaskService:
-    repository = PostgresTaskRepository(db)
-    return TaskService(repository)
+    task_repository = PostgresTaskRepository(db)
+    workspace_repository = WorkspaceRepository(db)
+
+    return TaskService(
+        task_repository,
+        workspace_repository,
+    )
 
 
 def get_auth_service(db: Session = Depends(get_db)) -> AuthService:
@@ -59,3 +65,14 @@ def get_current_user(
         raise unauthorized
 
     return user
+
+def get_workspace_service(
+    db: Session = Depends(get_db),
+) -> WorkspaceService:
+    workspace_repository = WorkspaceRepository(db)
+    user_repository = UserRepository(db)
+
+    return WorkspaceService(
+        workspace_repository,
+        user_repository,
+    )

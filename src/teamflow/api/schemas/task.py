@@ -1,5 +1,7 @@
-from pydantic import BaseModel, ConfigDict, Field
+
 from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from teamflow.models.task import TaskStatus
 
@@ -10,6 +12,7 @@ class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: str = ""
     workspace_id: int = Field(gt=0)
+    assignee_id: int | None = Field(default=None, gt=0)
 
 
 class TaskResponse(BaseModel):
@@ -27,6 +30,7 @@ class TaskResponse(BaseModel):
 
 class TaskTitleUpdate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
     title: str = Field(min_length=1, max_length=200)
 
 

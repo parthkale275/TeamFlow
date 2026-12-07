@@ -1,5 +1,8 @@
 
-from sqlalchemy import select
+from contextlib import contextmanager
+from collections.abc import Iterator
+
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -55,8 +58,6 @@ class WorkspaceRepository:
             )
 
             self.db.add(owner_membership)
-
-            # Both records are committed together.
             self.db.commit()
             self.db.refresh(workspace_row)
 
@@ -123,7 +124,7 @@ class WorkspaceRepository:
             self.db.rollback()
             raise StorageError("Unable to list workspaces") from exc
 
-    # ---------- Membership operations ----------
+    # ---------- Membership queries ----------
 
     def get_membership(
         self,
@@ -146,6 +147,42 @@ class WorkspaceRepository:
         except SQLAlchemyError as exc:
             self.db.rollback()
             raise StorageError("Unable to retrieve membership") from exc
+
+    def list_members(self, workspace_id: int) -> list[Membership]:
+        try:
+            statement = (
+                select(MembershipRow)
+                .where(MembershipRow.workspace_id == workspace_id)
+                .order_by(MembershipRow.membership_id)
+            )
+
+            rows = self.db.scalars(statement).all()
+
+            return [
+                self._row_to_membership(row)
+                for row in rows
+            ]
+
+        except SQLAlchemyError as exc:
+            self.db.rollback()
+            raise StorageError("Unable to list workspace members") from exc
+
+    def count_owners(self, workspace_id: int) -> int:
+        try:
+            statement = select(func.count()).select_from(
+                MembershipRow
+            ).where(
+                MembershipRow.workspace_id == workspace_id,
+                MembershipRow.role == WorkspaceRole.OWNER.value,
+            )
+
+            return self.db.scalar(statement) or 0
+
+        except SQLAlchemyError as exc:
+            self.db.rollback()
+            raise StorageError("Unable to count workspace owners") from exc
+
+    # ---------- Existing membership mutations ----------
 
     def add_member(self, membership: Membership) -> Membership:
         try:
@@ -222,21 +259,119 @@ class WorkspaceRepository:
             self.db.rollback()
             raise StorageError("Unable to update member role") from exc
 
-    def list_members(self, workspace_id: int) -> list[Membership]:
+    # ---------- Atomic workspace operations ----------
+
+    @contextmanager
+    def locked_workspace(
+        self,
+        workspace_id: int,
+    ) -> Iterator[Workspace | None]:
+        """
+        Lock a workspace row for the duration of a membership operation.
+
+        All service-level membership mutations use this context manager.
+        The lock serializes concurrent changes to the same workspace.
+        """
+
         try:
             statement = (
-                select(MembershipRow)
-                .where(MembershipRow.workspace_id == workspace_id)
-                .order_by(MembershipRow.membership_id)
+                select(WorkspaceRow)
+                .where(WorkspaceRow.workspace_id == workspace_id)
+                .with_for_update()
             )
 
-            rows = self.db.scalars(statement).all()
+            row = self.db.scalar(statement)
 
-            return [
-                self._row_to_membership(row)
-                for row in rows
-            ]
+            workspace = (
+                self._row_to_workspace(row)
+                if row is not None
+                else None
+            )
+
+            yield workspace
+
+            self.db.commit()
 
         except SQLAlchemyError as exc:
             self.db.rollback()
-            raise StorageError("Unable to list workspace members") from exc
+            raise StorageError(
+                "Unable to complete workspace operation"
+            ) from exc
+
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def add_member_locked(self, membership: Membership) -> Membership:
+        """Add a member without committing; caller holds workspace lock."""
+
+        row = MembershipRow(
+            workspace_id=membership.workspace_id,
+            user_id=membership.user_id,
+            role=membership.role.value,
+        )
+
+        self.db.add(row)
+        self.db.flush()
+        self.db.refresh(row)
+
+        return self._row_to_membership(row)
+
+    def remove_member_locked(
+        self,
+        workspace_id: int,
+        user_id: int,
+    ) -> bool:
+        """Remove a member without committing; caller holds workspace lock."""
+
+        statement = select(MembershipRow).where(
+            MembershipRow.workspace_id == workspace_id,
+            MembershipRow.user_id == user_id,
+        )
+
+        row = self.db.scalar(statement)
+
+        if row is None:
+            return False
+
+        self.db.delete(row)
+        self.db.flush()
+
+        return True
+
+    def update_role_locked(
+        self,
+        workspace_id: int,
+        user_id: int,
+        new_role: WorkspaceRole,
+    ) -> Membership | None:
+        """Update a role without committing; caller holds workspace lock."""
+
+        statement = select(MembershipRow).where(
+            MembershipRow.workspace_id == workspace_id,
+            MembershipRow.user_id == user_id,
+        )
+
+        row = self.db.scalar(statement)
+
+        if row is None:
+            return None
+
+        row.role = new_role.value
+        self.db.flush()
+        self.db.refresh(row)
+
+        return self._row_to_membership(row)
+
+    def delete_locked(self, workspace_id: int) -> bool:
+        """Delete a workspace without committing; caller holds its lock."""
+
+        row = self.db.get(WorkspaceRow, workspace_id)
+
+        if row is None:
+            return False
+
+        self.db.delete(row)
+        self.db.flush()
+
+        return True

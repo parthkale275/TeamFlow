@@ -150,7 +150,8 @@ def real_auth_postgres_client(db_session):
     """API client using PostgreSQL and real JWT authentication."""
 
     repository = PostgresTaskRepository(db_session)
-    service = TaskService(repository)
+    workspace_repository = WorkspaceRepository(db_session)
+    service = TaskService(repository, workspace_repository)
 
     def override_get_db():
         yield db_session
@@ -206,7 +207,7 @@ def postgres_client(db_session):
     )
 
     repository = PostgresTaskRepository(db_session)
-    service = TaskService(repository)
+    service = TaskService(repository, workspace_repository)
 
     def override_get_db():
         yield db_session

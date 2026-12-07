@@ -1,81 +1,95 @@
-
 # TeamFlow
 
-A team-based task management backend built with Python, FastAPI, and PostgreSQL. It started as a command-line application and is evolving into a production-style backend with modular architecture, secure authentication, database persistence, and automated testing.
+A collaborative task management backend built with **Python, FastAPI, and PostgreSQL**. TeamFlow supports authenticated users, shared workspaces, role-based membership management, task assignment, and workspace-scoped task access.
+
+The project follows a layered architecture with separate API, service, domain, and repository layers. It also supports JSON-based persistence for its CLI and PostgreSQL persistence for the REST API.
 
 ## Features
 
+### Task Management
 - Create, view, update, and delete tasks
 - Task statuses: `pending`, `in_progress`, `completed`
-- REST API built with FastAPI
-- Interactive command-line interface
-- PostgreSQL persistence using SQLAlchemy
-- Database schema management with Alembic migrations
-- JSON file storage as an alternative repository implementation
-- Repository pattern for interchangeable storage backends
-- Pydantic request and response validation
-- Centralized exception handling
+- Assign tasks to workspace members
+- Filter tasks by status and workspace
+- Paginated task listing
+- Workspace-scoped task visibility
+
+### Workspaces and Collaboration
+- Create and manage workspaces
+- Workspace creators automatically become owners
+- Add existing registered users by email
+- Membership roles: `owner`, `admin`, and `member`
+- Role-based authorization for workspace operations
+- Prevent removal or demotion of the last owner
+- Restrict task assignment to workspace members
+- Prevent users from accessing workspaces they do not belong to
+
+### Authentication and Security
 - User registration and login
-- Password hashing using Argon2
-- JWT-based authentication and protected API endpoints
-- Authenticated user identity assigned automatically when creating tasks
+- Argon2 password hashing
+- JWT-based authentication
+- Protected task and workspace endpoints
+- Authenticated user identity assigned automatically during task creation
+- Centralized exception handling
+
+### Engineering
+- Layered architecture and repository pattern
+- PostgreSQL persistence using SQLAlchemy
+- Alembic database migrations
+- JSON repository for CLI usage
+- Pydantic request and response validation
 - Automated tests using pytest
-- Separate PostgreSQL test database for integration tests
+- Separate PostgreSQL test database
 - Docker Compose for local PostgreSQL setup
 
 ## Architecture
 
 ```text
-                  CLI
-                   |
-                   v
-API ----------> Service
-                   |
-                   v
-          Repository Protocol
-              /        \
-             /          \
-     JSON Repository   PostgreSQL Repository
-                            |
-                            v
-                       SQLAlchemy
-                            |
-                            v
-                        PostgreSQL
-
-Authentication:
-    Client
-      |
-      v
-  FastAPI Router
-      |
-      v
-  JWT Validation
-      |
-      v
-  Current User
-      |
-      v
-  Protected Endpoints
+                   Client
+                 /       \
+                /         \
+               CLI        FastAPI
+                |            |
+                |            v
+                |        API Routes
+                |            |
+                |            v
+                |         Services
+                |            |
+                |            v
+                |    Repository Protocol
+                |        /        \
+                |       /          \
+                v      v            v
+              JSON Repository   PostgreSQL Repository
+                                     |
+                                     v
+                                 SQLAlchemy
+                                     |
+                                     v
+                                  PostgreSQL
 ```
 
-### Project structure
+Authentication is handled through FastAPI dependencies. Protected routes validate JWTs and resolve the current user before executing application operations.
+
+### Project Structure
 
 ```text
 TeamFlow/
 ├── src/teamflow/
 │   ├── api/
 │   │   ├── routes/
+│   │   │   ├── auth.py
 │   │   │   ├── tasks.py
-│   │   │   └── auth.py
+│   │   │   └── workspaces.py
 │   │   ├── schemas/
+│   │   │   ├── auth.py
 │   │   │   ├── task.py
-│   │   │   └── auth.py
+│   │   │   └── workspace.py
 │   │   ├── dependencies.py
 │   │   └── main.py
 │   ├── cli/
 │   ├── config/
-│   │   └── settings.py
 │   ├── db/
 │   │   ├── models.py
 │   │   └── session.py
@@ -84,15 +98,20 @@ TeamFlow/
 │   │   ├── base.py
 │   │   ├── task_repository.py
 │   │   ├── postgres_task_repository.py
-│   │   └── user_repository.py
+│   │   ├── user_repository.py
+│   │   └── workspace_repository.py
 │   ├── services/
+│   │   ├── auth_service.py
 │   │   ├── task_service.py
-│   │   └── auth_service.py
+│   │   └── workspace_service.py
 │   ├── security.py
-│   └── exceptions.py
+│   ├── exceptions.py
+│   └── main.py
 ├── migrations/
 │   └── versions/
 ├── tests/
+├── docker/
+│   └── init-test-db.sql
 ├── data/
 ├── docker-compose.yml
 ├── alembic.ini
@@ -100,135 +119,137 @@ TeamFlow/
 └── README.md
 ```
 
-### Architecture components
+### Architectural Responsibilities
 
-- **Models:** Domain entities such as `Task`, `TaskStatus`, and `User`.
-- **Repositories:** Persistence implementations following common repository interfaces.
-- **Services:** Business logic independent of the storage implementation.
-- **API:** FastAPI routes, Pydantic schemas, and dependency injection.
-- **Database:** SQLAlchemy ORM models, sessions, and PostgreSQL connectivity.
+- **Models:** Domain entities such as tasks, users, workspaces, and memberships.
+- **Repositories:** Persistence operations, separated from business logic.
+- **Services:** Business rules, validation, and authorization.
+- **API:** FastAPI routes, dependency injection, and Pydantic schemas.
+- **Database:** SQLAlchemy ORM models and database sessions.
 - **Migrations:** Alembic-managed database schema changes.
-- **Security:** Argon2 password hashing, JWT generation, and token validation.
-- **CLI:** Command-line interface for task management.
+- **Security:** Password hashing, JWT creation, and token validation.
+- **CLI:** Command-line task management using JSON persistence.
 
-## Getting started
+## Getting Started
 
 ### Requirements
 
 - Python 3.10+
 - Docker and Docker Compose
-- PostgreSQL 16 (provided through Docker Compose)
+- Git
 
-### 1. Clone the repository
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/parthkale275/TeamFlow.git
 cd TeamFlow
 ```
 
-### 2. Create a virtual environment
+### 2. Create a Virtual Environment
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 ```
 
-### 3. Install dependencies
+### 3. Install Dependencies
 
 ```bash
 pip install -e ".[dev]"
 ```
 
-### 4. Configure environment variables
+### 4. Configure Environment Variables
 
-Create a local `.env` file:
+Create your local environment file:
 
 ```bash
 cp .env.example .env
 ```
 
-Configure your database credentials and application settings:
+Configure the database credentials and application settings:
 
 ```env
 POSTGRES_DB=teamflow
 POSTGRES_USER=teamflow_user
-POSTGRES_PASSWORD=change_me
+POSTGRES_PASSWORD=your_local_password
 
-DATABASE_URL=postgresql+psycopg://teamflow_user:change_me@localhost:5432/teamflow
+DATABASE_URL=postgresql+psycopg://teamflow_user:your_local_password@localhost:5432/teamflow
 
-TEST_DATABASE_URL=postgresql+psycopg://teamflow_user:change_me@localhost:5432/teamflow_test
+TEST_DATABASE_URL=postgresql+psycopg://teamflow_user:your_local_password@localhost:5432/teamflow_test
 
-# Generate a secure secret using:
-# python -c "import secrets; print(secrets.token_urlsafe(48))"
-JWT_SECRET_KEY=replace_with_a_secure_random_secret_at_least_32_characters
+JWT_SECRET_KEY=your_secure_random_secret_at_least_32_characters
 ```
 
-Use your own local database password and a securely generated JWT secret.
+Generate a secure JWT secret:
 
-Ensure the password in both database connection URLs matches `POSTGRES_PASSWORD`.
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
 
-Never commit `.env` or actual credentials.
+Use the same database password in both connection URLs as the `POSTGRES_PASSWORD` value.
+
+Never commit `.env` or real credentials.
 
 ### 5. Start PostgreSQL
-
-Start the PostgreSQL container:
 
 ```bash
 docker compose up -d
 ```
 
-Check that the database is healthy:
+Check the container:
 
 ```bash
 docker compose ps
 ```
 
-PostgreSQL is accessible locally at `localhost:5432`.
+The database is exposed locally on `localhost:5432`.
 
-### 6. Initialize the test database
+### 6. Create the Test Database
 
-The project includes `docker/init-test-db.sql`, which automatically creates the dedicated `teamflow_test` database when PostgreSQL initializes a new Docker data volume.
+The Docker initialization script creates the dedicated `teamflow_test` database when PostgreSQL initializes a new data volume.
 
-For an existing Docker volume, the initialization script does not run again. If the test database does not already exist, create it manually once:
+For an existing volume, the initialization script does not run again. If the test database is missing, create it manually:
 
 ```bash
 docker compose exec postgres psql -U teamflow_user -d postgres \
   -c "CREATE DATABASE teamflow_test OWNER teamflow_user;"
 ```
 
-If `teamflow_test` already exists, skip this step.
+Skip this step if the test database already exists.
 
-### 7. Apply database migrations
-
-Apply the migrations to the development database:
+### 7. Apply Database Migrations
 
 ```bash
 alembic upgrade head
 ```
 
-Check the current migration:
+Verify the current migration:
 
 ```bash
 alembic current
 ```
 
-Verify that the database schema matches the SQLAlchemy models:
+Check that the database schema matches the SQLAlchemy models:
 
 ```bash
 alembic check
 ```
 
-## Running the application
+## Running the Application
 
-### Run the API
+### Start the REST API
 
 ```bash
 uvicorn teamflow.api.main:app --reload
 ```
 
-Open the interactive API documentation:
+The API is available at:
 
-http://127.0.0.1:8000/docs
+`http://127.0.0.1:8000`
+
+Interactive Swagger documentation:
+
+`http://127.0.0.1:8000/docs`
 
 ### Run the CLI
 
@@ -236,18 +257,15 @@ http://127.0.0.1:8000/docs
 teamflow
 ```
 
-The CLI uses the JSON repository, while the FastAPI application currently uses PostgreSQL.
+The CLI uses JSON persistence, while the FastAPI application uses PostgreSQL.
 
 ## Authentication
 
-TeamFlow uses JWT-based authentication to protect task endpoints.
+TeamFlow uses JWT-based authentication.
 
-### Register a user
+### Register
 
-```http
-POST /auth/register
-Content-Type: application/json
-```
+`POST /auth/register`
 
 ```json
 {
@@ -258,10 +276,7 @@ Content-Type: application/json
 
 ### Login
 
-```http
-POST /auth/login
-Content-Type: application/json
-```
+`POST /auth/login`
 
 ```json
 {
@@ -270,7 +285,7 @@ Content-Type: application/json
 }
 ```
 
-A successful login returns an access token:
+A successful login returns:
 
 ```json
 {
@@ -280,42 +295,148 @@ A successful login returns an access token:
 }
 ```
 
-### Access the authenticated user's profile
+### Get the Authenticated User
 
-```http
-GET /auth/me
-Authorization: Bearer <jwt-token>
-```
+`GET /auth/me`
 
-### Access protected task endpoints
-
-Include the JWT access token in the `Authorization` header:
+Include the access token:
 
 ```http
 Authorization: Bearer <jwt-token>
 ```
 
-All task endpoints require authentication.
+All task and workspace endpoints require authentication.
 
-When creating a task, the `created_by` field is assigned using the authenticated user's identity rather than accepting it from the client.
+Passwords are hashed using Argon2. JWT signatures and expiration are validated on protected requests.
 
-### Security implementation
+## API Reference
 
-- Passwords are hashed using Argon2.
-- JWTs are signed using a configurable secret key.
-- Tokens contain user identity and expiration claims.
-- Token signatures and expiration are validated on protected requests.
-- Invalid or missing credentials return HTTP `401`.
-- Duplicate email registration returns HTTP `409`.
-- Email formats are validated using Pydantic `EmailStr`.
+### Authentication
 
-## Database management
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/auth/register` | Register a user |
+| `POST` | `/auth/login` | Login and obtain a JWT |
+| `GET` | `/auth/me` | Get the authenticated user |
 
-TeamFlow uses SQLAlchemy for database operations and Alembic for schema migrations.
+### Tasks
 
-### Create a migration
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/tasks` | List accessible tasks |
+| `GET` | `/tasks/{task_id}` | Get a task |
+| `POST` | `/tasks` | Create a task |
+| `PATCH` | `/tasks/{task_id}/title` | Update task title |
+| `PATCH` | `/tasks/{task_id}/status` | Update task status |
+| `DELETE` | `/tasks/{task_id}` | Delete a task |
 
-After modifying the SQLAlchemy models:
+Example task creation:
+
+`POST /tasks`
+
+```json
+{
+  "title": "Implement authentication",
+  "description": "Add JWT-based authentication",
+  "workspace_id": 1,
+  "assignee_id": 2
+}
+```
+
+`assignee_id` is optional. If provided, the assignee must belong to the same workspace.
+
+The task creator is derived from the authenticated user, not supplied by the client.
+
+Task listing supports query parameters:
+
+```http
+GET /tasks?workspace_id=1&status=pending&limit=20&offset=0
+```
+
+- `workspace_id`: Optional workspace filter
+- `status`: Optional task status filter
+- `limit`: Number of results, from 1 to 100 (default 100)
+- `offset`: Number of results to skip (default 0)
+
+### Workspaces
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/workspaces` | Create a workspace |
+| `GET` | `/workspaces` | List the user's workspaces |
+| `GET` | `/workspaces/{workspace_id}` | Get a workspace |
+| `DELETE` | `/workspaces/{workspace_id}` | Delete a workspace |
+| `POST` | `/workspaces/{workspace_id}/members` | Add an existing user |
+| `GET` | `/workspaces/{workspace_id}/members` | List workspace members |
+| `PATCH` | `/workspaces/{workspace_id}/members/{user_id}` | Update a member's role |
+| `DELETE` | `/workspaces/{workspace_id}/members/{user_id}` | Remove a member |
+
+Create a workspace:
+
+`POST /workspaces`
+
+```json
+{
+  "name": "Engineering"
+}
+```
+
+Add a member:
+
+`POST /workspaces/1/members`
+
+```json
+{
+  "email": "member@example.com",
+  "role": "member"
+}
+```
+
+Available roles:
+
+- `owner`
+- `admin`
+- `member`
+
+Update a member's role:
+
+`PATCH /workspaces/1/members/2`
+
+```json
+{
+  "role": "admin"
+}
+```
+
+### Authorization Rules
+
+| Operation | Owner | Admin | Member |
+|---|---|---|---|
+| View workspace | Yes | Yes | Yes |
+| List workspace members | Yes | Yes | Yes |
+| Create tasks | Yes | Yes | Yes |
+| Update own tasks | Yes | Yes | Yes |
+| Update another member's tasks | Yes | Yes | No |
+| Delete another member's tasks | Yes | Yes | No |
+| Add members | Yes | Yes | No |
+| Remove members | Yes | Yes, with restrictions | No |
+| Change member roles | Yes | No | No |
+| Delete workspace | Yes | No | No |
+
+Additional authorization behavior:
+
+- Users cannot access workspaces they do not belong to.
+- Non-member workspace and task access returns `404`.
+- Unauthorized operations within a workspace return `403`.
+- Admins cannot assign the owner role or manage other admins.
+- The last workspace owner cannot be removed or demoted.
+- Only existing registered users can be added.
+
+## Database Management
+
+SQLAlchemy manages database persistence, while Alembic manages schema migrations.
+
+Generate a migration after changing database models:
 
 ```bash
 alembic revision --autogenerate -m "describe your changes"
@@ -323,19 +444,13 @@ alembic revision --autogenerate -m "describe your changes"
 
 Review the generated migration before applying it.
 
-### Apply migrations
+Apply migrations:
 
 ```bash
 alembic upgrade head
 ```
 
-### Roll back one migration
-
-```bash
-alembic downgrade -1
-```
-
-### Check migration status
+Inspect migration status:
 
 ```bash
 alembic current
@@ -343,72 +458,84 @@ alembic history
 alembic check
 ```
 
-## Running tests
+Roll back one migration when appropriate:
 
-Run the complete test suite:
+```bash
+alembic downgrade -1
+```
+
+Always review downgrade operations before running them, especially against databases containing data.
+
+## Running Tests
+
+Run the complete suite:
 
 ```bash
 pytest -v
 ```
 
-Or run it quietly:
+Run quietly:
 
 ```bash
 pytest -q
 ```
 
+Run with coverage:
+
+```bash
+pytest --cov=teamflow --cov-report=term-missing -q
+```
+
 The test suite covers:
 
 - CLI functionality
-- Service-layer business logic
+- Domain and service-layer behavior
 - JSON repository operations
+- PostgreSQL repository operations
 - FastAPI endpoints and validation
 - User registration and authentication
 - JWT validation and authentication failures
-- Protected task endpoints
-- PostgreSQL repository CRUD operations
-- FastAPI integration with PostgreSQL
+- Workspace creation and membership management
+- Role-based authorization
+- Task and workspace access isolation
+- PostgreSQL integration
 
-PostgreSQL integration tests use a separate `teamflow_test` database. Each test runs inside an isolated transaction that is rolled back afterward.
+PostgreSQL integration tests use a separate `teamflow_test` database. Each test runs inside a transaction that is rolled back afterward.
 
-## API endpoints
+## Tech Stack
 
-| Method | Endpoint | Description | Authentication |
-|--------|----------|-------------|----------------|
-| GET | `/` | Health check | No |
-| POST | `/auth/register` | Register a new user | No |
-| POST | `/auth/login` | Authenticate and obtain a JWT | No |
-| GET | `/auth/me` | Get the authenticated user's profile | Yes |
-| GET | `/tasks` | List all tasks | Yes |
-| GET | `/tasks/{id}` | Get one task | Yes |
-| POST | `/tasks` | Create a task | Yes |
-| PATCH | `/tasks/{id}/title` | Update the title | Yes |
-| PATCH | `/tasks/{id}/status` | Update the status | Yes |
-| DELETE | `/tasks/{id}` | Delete a task | Yes |
+| Component | Technology |
+|---|---|
+| Language | Python |
+| API framework | FastAPI |
+| Validation | Pydantic |
+| Authentication | PyJWT |
+| Password hashing | Argon2 via pwdlib |
+| Database | PostgreSQL |
+| ORM | SQLAlchemy |
+| Migrations | Alembic |
+| Testing | pytest, HTTPX |
+| Infrastructure | Docker Compose |
 
 ## Roadmap
 
 - [x] CLI with JSON persistence
 - [x] REST API with FastAPI
-- [x] Repository pattern and service layer
-- [x] PostgreSQL integration with SQLAlchemy
-- [x] Database migrations with Alembic
-- [x] Separate PostgreSQL integration testing
-- [x] Authentication (JWT, Argon2 password hashing)
-- [ ] Workspaces, memberships, assignment, comments, and permissions
-- [ ] Redis caching and rate limiting
-- [ ] Dockerized application and CI/CD with GitHub Actions
+- [x] Layered architecture and repository pattern
+- [x] PostgreSQL integration
+- [x] Alembic migrations
+- [x] JWT authentication and password hashing
+- [x] Workspaces and memberships
+- [x] Role-based workspace permissions
+- [x] Workspace-scoped task access
+- [x] Task assignment and membership validation
+- [ ] Dockerized API application
+- [ ] GitHub Actions CI pipeline
+- [ ] Rate limiting and caching
 - [ ] Cloud deployment
-- [ ] AI feature (natural-language task creation)
+- [ ] Comments and activity history
+- [ ] Natural-language task creation
 
-## Tech stack
+---
 
-- **Language:** Python
-- **API:** FastAPI
-- **Validation:** Pydantic
-- **Authentication:** PyJWT, Argon2 (`pwdlib`)
-- **Database:** PostgreSQL
-- **ORM:** SQLAlchemy
-- **Migrations:** Alembic
-- **Testing:** pytest
-- **Infrastructure:** Docker Compose
+**TeamFlow** — a hands-on backend engineering project focused on API design, layered architecture, authentication, database transactions, and authorization.
