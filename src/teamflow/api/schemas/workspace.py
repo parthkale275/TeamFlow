@@ -1,7 +1,7 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from teamflow.models.workspace import WorkspaceRole
 
@@ -30,7 +30,7 @@ class AddMemberRequest(BaseModel):
         extra="forbid",
     )
 
-    email: str = Field(min_length=3, max_length=254)
+    email: EmailStr
     role: WorkspaceRole = WorkspaceRole.MEMBER
 
 

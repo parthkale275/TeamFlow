@@ -177,7 +177,7 @@ DATABASE_URL=postgresql+psycopg://teamflow_user:your_local_password@localhost:54
 
 TEST_DATABASE_URL=postgresql+psycopg://teamflow_user:your_local_password@localhost:5432/teamflow_test
 
-JWT_SECRET_KEY=your_secure_random_secret_at_least_32_characters
+JWT_SECRET_KEY=change_me_to_a_long_random_string_32chars_min
 ```
 
 Generate a secure JWT secret:

@@ -1,141 +1,15 @@
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
-
-from teamflow.api.routes.auth import router as auth_router
-from teamflow.api.routes.tasks import router as tasks_router
-from teamflow.api.routes.workspaces import router as workspaces_router
-from teamflow.exceptions import (
-    AlreadyAMember,
-    EmailAlreadyRegistered,
-    InvalidCredentials,
-    NotAWorkspaceMember,
-    PermissionDenied,
-    StorageError,
-    TaskNotFoundError,
-    UserNotFoundError,
-    ValidationError,
-    WorkspaceNotFoundError,
-)
+from teamflow.repositories.task_repository import TaskRepository
+from teamflow.services.task_service import TaskService
+from teamflow.cli.app import run_cli
 
 
-app = FastAPI(
-    title="TeamFlow API",
-    description="A collaborative team task management API",
-    version="0.1.0",
-)
+def main():
+    repository = TaskRepository()
+    service = TaskService(repository, allow_legacy_access=True)
+
+    run_cli(service)
 
 
-@app.exception_handler(TaskNotFoundError)
-async def task_not_found_handler(request: Request, exc: TaskNotFoundError):
-    return JSONResponse(
-        status_code=404,
-        content={"detail": str(exc)},
-    )
-
-
-@app.exception_handler(WorkspaceNotFoundError)
-async def workspace_not_found_handler(
-    request: Request,
-    exc: WorkspaceNotFoundError,
-):
-    return JSONResponse(
-        status_code=404,
-        content={"detail": str(exc)},
-    )
-
-
-@app.exception_handler(NotAWorkspaceMember)
-async def not_workspace_member_handler(
-    request: Request,
-    exc: NotAWorkspaceMember,
-):
-    return JSONResponse(
-        status_code=404,
-        content={"detail": "Workspace not found"},
-    )
-
-
-@app.exception_handler(UserNotFoundError)
-async def user_not_found_handler(
-    request: Request,
-    exc: UserNotFoundError,
-):
-    return JSONResponse(
-        status_code=404,
-        content={"detail": str(exc)},
-    )
-
-
-@app.exception_handler(PermissionDenied)
-async def permission_denied_handler(
-    request: Request,
-    exc: PermissionDenied,
-):
-    return JSONResponse(
-        status_code=403,
-        content={"detail": str(exc)},
-    )
-
-
-@app.exception_handler(AlreadyAMember)
-async def already_member_handler(
-    request: Request,
-    exc: AlreadyAMember,
-):
-    return JSONResponse(
-        status_code=409,
-        content={"detail": str(exc)},
-    )
-
-
-@app.exception_handler(ValidationError)
-async def validation_error_handler(request: Request, exc: ValidationError):
-    return JSONResponse(
-        status_code=422,
-        content={"detail": str(exc)},
-    )
-
-
-@app.exception_handler(StorageError)
-async def storage_error_handler(request: Request, exc: StorageError):
-    return JSONResponse(
-        status_code=503,
-        content={"detail": "Storage unavailable"},
-    )
-
-
-@app.exception_handler(EmailAlreadyRegistered)
-async def email_already_registered_handler(
-    request: Request,
-    exc: EmailAlreadyRegistered,
-):
-    return JSONResponse(
-        status_code=409,
-        content={"detail": str(exc)},
-    )
-
-
-@app.exception_handler(InvalidCredentials)
-async def invalid_credentials_handler(
-    request: Request,
-    exc: InvalidCredentials,
-):
-    return JSONResponse(
-        status_code=401,
-        content={"detail": "Invalid email or password"},
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-
-
-@app.get("/")
-def health_check():
-    return {
-        "message": "TeamFlow API is running",
-        "status": "healthy",
-    }
-
-
-app.include_router(tasks_router)
-app.include_router(auth_router)
-app.include_router(workspaces_router)
+if __name__ == "__main__":
+    main()

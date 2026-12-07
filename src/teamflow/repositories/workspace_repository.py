@@ -2,11 +2,11 @@
 from contextlib import contextmanager
 from collections.abc import Iterator
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from teamflow.db.models import MembershipRow, WorkspaceRow
+from teamflow.db.models import MembershipRow, TaskRow, WorkspaceRow
 from teamflow.exceptions import StorageError
 from teamflow.models.workspace import (
     Membership,
@@ -322,7 +322,7 @@ class WorkspaceRepository:
         workspace_id: int,
         user_id: int,
     ) -> bool:
-        """Remove a member without committing; caller holds workspace lock."""
+        """Remove a member and unassign their tasks within the same transaction."""
 
         statement = select(MembershipRow).where(
             MembershipRow.workspace_id == workspace_id,
@@ -333,6 +333,15 @@ class WorkspaceRepository:
 
         if row is None:
             return False
+
+        self.db.execute(
+            update(TaskRow)
+            .where(
+                TaskRow.workspace_id == workspace_id,
+                TaskRow.assignee_id == user_id,
+            )
+            .values(assignee_id=None)
+        )
 
         self.db.delete(row)
         self.db.flush()

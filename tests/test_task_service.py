@@ -10,7 +10,7 @@ from teamflow.exceptions import StorageError, TaskNotFoundError
 def service(tmp_path):
     file_path = tmp_path / "tasks.json"
     repository = TaskRepository(str(file_path))
-    return TaskService(repository)
+    return TaskService(repository, allow_legacy_access=True)
 
 
 def test_create_task(service):
@@ -96,9 +96,9 @@ def test_ids_are_not_reused_after_delete(service):
 
 def test_data_persists_across_repository_instances(tmp_path):
     path = str(tmp_path / "tasks.json")
-    TaskService(TaskRepository(path)).create_task("Persist me", "", 1, 101)
+    TaskService(TaskRepository(path), allow_legacy_access=True).create_task("Persist me", "", 1, 101)
 
-    reloaded = TaskService(TaskRepository(path))
+    reloaded = TaskService(TaskRepository(path), allow_legacy_access=True)
 
     assert reloaded.get_task(1).title == "Persist me"
 
@@ -108,7 +108,7 @@ def test_corrupt_file_raises_storage_error(tmp_path):
     path.write_text("{not valid json", encoding="utf-8")
 
     with pytest.raises(StorageError):
-        TaskService(TaskRepository(str(path))).get_all_tasks()
+        TaskService(TaskRepository(str(path)), allow_legacy_access=True).get_all_tasks()
 
 
 def test_old_list_format_is_still_readable(tmp_path):
@@ -118,7 +118,7 @@ def test_old_list_format_is_still_readable(tmp_path):
         ' "workspace_id": 1, "created_by": 1, "assignee_id": null, "due_date": null}]',
         encoding="utf-8",
     )
-    service = TaskService(TaskRepository(str(path)))
+    service = TaskService(TaskRepository(str(path)), allow_legacy_access=True)
 
     assert service.get_task(5).title == "old"
     assert service.create_task("new", "", 1, 1).task_id == 6

@@ -1,4 +1,3 @@
-
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -10,7 +9,7 @@ class TaskCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
     title: str = Field(min_length=1, max_length=200)
-    description: str = ""
+    description: str = Field(default="", max_length=5000)
     workspace_id: int = Field(gt=0)
     assignee_id: int | None = Field(default=None, gt=0)
 
@@ -35,4 +34,6 @@ class TaskTitleUpdate(BaseModel):
 
 
 class TaskStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     status: TaskStatus

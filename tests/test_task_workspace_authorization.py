@@ -178,7 +178,7 @@ def test_assignee_must_be_workspace_member(
         "Invalid assignment",
         assignee_id=outsider.user_id,
     )
-    assert response.status_code == 404
+    assert response.status_code == 422
 
     add_member(db_session, workspace_id, outsider.user_id)
 

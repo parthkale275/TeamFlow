@@ -7,7 +7,7 @@ from teamflow.cli.app import run_cli
 def test_complete_cli_workflow(tmp_path, monkeypatch, capsys):
 
     repository = TaskRepository(str(tmp_path / "tasks.json"))
-    service = TaskService(repository)
+    service = TaskService(repository, allow_legacy_access=True)
 
     user_inputs = iter([
         "1",                  # Create task

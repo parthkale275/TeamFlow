@@ -11,13 +11,29 @@ from teamflow.repositories.base import TaskRepositoryProtocol
 
 
 class TaskService:
-    def __init__(self, repository: TaskRepositoryProtocol, workspace_repository=None):
+    def __init__(
+        self,
+        repository: TaskRepositoryProtocol,
+        workspace_repository=None,
+        *,
+        allow_legacy_access: bool = False,
+    ):
         self.repository = repository
         self.workspace_repository = workspace_repository
+        self.allow_legacy_access = allow_legacy_access
+
+    def _require_actor_context(self, actor_id: int | None) -> None:
+        if self.allow_legacy_access:
+            return
+
+        if self.workspace_repository is None or actor_id is None:
+            raise PermissionDenied("Authenticated workspace context required")
 
     def _require_membership(self, workspace_id: int, user_id: int):
-        if self.workspace_repository is None:
+        if self.allow_legacy_access:
             return None
+
+        self._require_actor_context(user_id)
 
         membership = self.workspace_repository.get_membership(
             workspace_id,
@@ -29,27 +45,39 @@ class TaskService:
 
         return membership
 
-    def _get_task_for_user(self, task_id: int, actor_id: int | None):
-        if self.workspace_repository is not None and actor_id is not None:
-            task = self.repository.get_by_id_for_user(task_id, actor_id)
-        else:
+    def _get_task_for_user(self, task_id: int, actor_id: int | None) -> Task:
+        if self.allow_legacy_access:
             task = self.repository.get_by_id(task_id)
+        else:
+            self._require_actor_context(actor_id)
+            task = self.repository.get_by_id_for_user(task_id, actor_id)
 
         if task is None:
             raise TaskNotFoundError(task_id)
 
         return task
 
-    def _authorize_mutation(self, task: Task, actor_id: int | None) -> None:
-        # Legacy JSON/CLI use has no workspace repository or actor context.
-        if self.workspace_repository is None or actor_id is None:
+    def _authorize_mutation(
+        self,
+        task: Task,
+        actor_id: int | None,
+        *,
+        allow_assignee: bool = False,
+    ) -> None:
+        if self.allow_legacy_access:
             return
 
+        self._require_actor_context(actor_id)
         membership = self._require_membership(task.workspace_id, actor_id)
 
-        allowed_roles = {WorkspaceRole.OWNER, WorkspaceRole.ADMIN}
+        privileged = membership.role in {
+            WorkspaceRole.OWNER,
+            WorkspaceRole.ADMIN,
+        }
+        is_creator = task.created_by == actor_id
+        is_assignee = allow_assignee and task.assignee_id == actor_id
 
-        if task.created_by != actor_id and membership.role not in allowed_roles:
+        if not (privileged or is_creator or is_assignee):
             raise PermissionDenied()
 
     def create_task(
@@ -66,11 +94,18 @@ class TaskService:
         if created_by <= 0:
             raise ValidationError("Invalid creator ID")
 
-        if self.workspace_repository is not None:
+        if not self.allow_legacy_access:
             self._require_membership(workspace_id, created_by)
 
             if assignee_id is not None:
-                self._require_membership(workspace_id, assignee_id)
+                assignee_membership = self.workspace_repository.get_membership(
+                    workspace_id,
+                    assignee_id,
+                )
+                if assignee_membership is None:
+                    raise ValidationError(
+                        "Assignee must be a member of the workspace"
+                    )
 
         task = Task(
             task_id=None,
@@ -91,19 +126,21 @@ class TaskService:
         offset: int = 0,
         actor_id: int | None = None,
     ) -> list[Task]:
-        if self.workspace_repository is not None and actor_id is not None:
-            if workspace_id is not None:
-                self._require_membership(workspace_id, actor_id)
-
-            return self.repository.get_all_for_user(
-                user_id=actor_id,
+        if self.allow_legacy_access:
+            return self.repository.get_all(
                 status=status,
                 workspace_id=workspace_id,
                 limit=limit,
                 offset=offset,
             )
 
-        return self.repository.get_all(
+        self._require_actor_context(actor_id)
+
+        if workspace_id is not None:
+            self._require_membership(workspace_id, actor_id)
+
+        return self.repository.get_all_for_user(
+            user_id=actor_id,
             status=status,
             workspace_id=workspace_id,
             limit=limit,
@@ -133,7 +170,11 @@ class TaskService:
         actor_id: int | None = None,
     ) -> Task:
         task = self._get_task_for_user(task_id, actor_id)
-        self._authorize_mutation(task, actor_id)
+        self._authorize_mutation(
+            task,
+            actor_id,
+            allow_assignee=True,
+        )
 
         task.status = new_status
         self.repository.update(task)

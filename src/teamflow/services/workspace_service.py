@@ -60,12 +60,6 @@ class WorkspaceService:
                 "You do not have permission to perform this action"
             )
 
-    def _get_locked_workspace(self, workspace_id: int) -> Workspace:
-        # This helper is used only for clarity in methods that already
-        # hold the workspace lock.
-        workspace = self.workspace_repository.get_by_id(workspace_id)
-        return self._require_workspace(workspace)
-
     # ---------- Workspace operations ----------
 
     def create_workspace(
@@ -270,14 +264,6 @@ class WorkspaceService:
                 actor_id,
             )
 
-            self._require_role(
-                actor_membership,
-                {
-                    WorkspaceRole.OWNER,
-                    WorkspaceRole.ADMIN,
-                },
-            )
-
             target_membership = self.workspace_repository.get_membership(
                 workspace_id,
                 target_user_id,
@@ -288,16 +274,29 @@ class WorkspaceService:
                     "Target user is not a member of this workspace"
                 )
 
-            # Admins can remove ordinary members, not other admins or owners.
-            if (
-                actor_membership.role == WorkspaceRole.ADMIN
-                and target_membership.role != WorkspaceRole.MEMBER
-            ):
-                raise PermissionDenied(
-                    "Admins can only remove ordinary members"
+            is_self_removal = actor_id == target_user_id
+
+            # Members, admins, and owners may leave themselves.
+            # Removing another person requires owner/admin privileges.
+            if not is_self_removal:
+                self._require_role(
+                    actor_membership,
+                    {
+                        WorkspaceRole.OWNER,
+                        WorkspaceRole.ADMIN,
+                    },
                 )
 
-            # Prevent the final owner from being removed.
+                # Admins cannot remove other admins or owners.
+                if (
+                    actor_membership.role == WorkspaceRole.ADMIN
+                    and target_membership.role != WorkspaceRole.MEMBER
+                ):
+                    raise PermissionDenied(
+                        "Admins can only remove ordinary members"
+                    )
+
+            # This rule applies even when an owner tries to leave themselves.
             if (
                 target_membership.role == WorkspaceRole.OWNER
                 and self.workspace_repository.count_owners(workspace_id) <= 1

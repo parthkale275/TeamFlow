@@ -39,7 +39,7 @@ def client(tmp_path):
     """API client using the JSON repository and an authenticated test user."""
 
     repository = TaskRepository(tmp_path / "tasks.json")
-    service = TaskService(repository)
+    service = TaskService(repository, allow_legacy_access=True)
 
     test_user = User(
         user_id=1,
