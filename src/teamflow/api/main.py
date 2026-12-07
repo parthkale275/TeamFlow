@@ -1,10 +1,13 @@
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
-from teamflow.api.routes.tasks import router as tasks_router
 from teamflow.api.routes.auth import router as auth_router
+from teamflow.api.routes.tasks import router as tasks_router
 from teamflow.api.routes.workspaces import router as workspaces_router
-
+from teamflow.db.session import get_db
 from teamflow.exceptions import (
     AlreadyAMember,
     EmailAlreadyRegistered,
@@ -17,7 +20,6 @@ from teamflow.exceptions import (
     ValidationError,
     WorkspaceNotFoundError,
 )
-
 
 app = FastAPI(
     title="TeamFlow API",
@@ -89,11 +91,27 @@ async def invalid_credentials_handler(
     )
 
 
-@app.get("/")
+@app.get("/", tags=["Health"])
 def health_check():
     return {
         "message": "TeamFlow API is running",
         "status": "healthy",
+    }
+
+
+@app.get("/health/ready", tags=["Health"])
+def readiness_check(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=503,
+            detail="Database unavailable",
+        ) from None
+
+    return {
+        "status": "ready",
+        "database": "connected",
     }
 
 

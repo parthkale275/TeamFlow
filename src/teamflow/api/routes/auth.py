@@ -13,7 +13,6 @@ from teamflow.models.user import User
 from teamflow.security import create_access_token
 from teamflow.services.auth_service import AuthService
 
-
 router = APIRouter(
     prefix="/auth",
     tags=["Authentication"],

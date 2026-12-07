@@ -6,7 +6,6 @@ from pwdlib import PasswordHash
 
 from teamflow.config.settings import settings
 
-
 password_hasher = PasswordHash.recommended()
 # Used to perform password verification when an email is not registered.
 DUMMY_PASSWORD_HASH = password_hasher.hash("not-a-real-password")

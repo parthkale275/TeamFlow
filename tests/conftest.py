@@ -17,8 +17,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-from teamflow.api.main import app
 from teamflow.api.dependencies import get_current_user, get_task_service
+from teamflow.api.main import app
 from teamflow.config.settings import settings
 from teamflow.db.models import Base, UserRow
 from teamflow.db.session import get_db

@@ -1,16 +1,16 @@
 
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
-import jwt
 
 from teamflow.db.session import get_db
 from teamflow.repositories.postgres_task_repository import PostgresTaskRepository
 from teamflow.repositories.user_repository import UserRepository
-from teamflow.services.task_service import TaskService
-from teamflow.services.auth_service import AuthService
-from teamflow.security import decode_access_token
 from teamflow.repositories.workspace_repository import WorkspaceRepository
+from teamflow.security import decode_access_token
+from teamflow.services.auth_service import AuthService
+from teamflow.services.task_service import TaskService
 from teamflow.services.workspace_service import WorkspaceService
 
 bearer_scheme = HTTPBearer(auto_error=False)

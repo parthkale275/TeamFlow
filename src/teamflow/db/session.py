@@ -4,7 +4,6 @@ from sqlalchemy.orm import sessionmaker
 
 from teamflow.config.settings import settings
 
-
 # Engine manages connections to PostgreSQL.
 engine = create_engine(
     settings.DATABASE_URL,

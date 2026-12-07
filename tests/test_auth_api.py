@@ -6,6 +6,7 @@ from sqlalchemy import delete
 from teamflow.config.settings import settings
 from teamflow.db.models import UserRow
 
+
 def create_test_token(
     subject: str,
     secret: str | None = None,

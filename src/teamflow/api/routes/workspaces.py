@@ -15,7 +15,6 @@ from teamflow.api.schemas.workspace import (
 from teamflow.models.user import User
 from teamflow.services.workspace_service import WorkspaceService
 
-
 router = APIRouter(
     prefix="/workspaces",
     tags=["Workspaces"],

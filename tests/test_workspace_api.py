@@ -1,9 +1,9 @@
 
+from teamflow.api.dependencies import get_current_user
 from teamflow.db.models import UserRow
 from teamflow.models.user import User
-from teamflow.models.workspace import Workspace, WorkspaceRole, Membership
+from teamflow.models.workspace import Membership, Workspace, WorkspaceRole
 from teamflow.repositories.workspace_repository import WorkspaceRepository
-from teamflow.api.dependencies import get_current_user
 
 
 def create_user(db_session, email):

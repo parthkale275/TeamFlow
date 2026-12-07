@@ -7,7 +7,6 @@ from sqlalchemy import create_engine, pool
 from teamflow.config.settings import settings
 from teamflow.db.models import Base
 
-
 config = context.config
 
 if config.config_file_name is not None:

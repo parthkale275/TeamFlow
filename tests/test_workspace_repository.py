@@ -8,7 +8,6 @@ from teamflow.db.models import (
     UserRow,
     WorkspaceRow,
 )
-from teamflow.exceptions import StorageError
 from teamflow.models.workspace import (
     Membership,
     Workspace,

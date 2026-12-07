@@ -1,7 +1,7 @@
 
+from teamflow.cli.app import run_cli
 from teamflow.repositories.task_repository import TaskRepository
 from teamflow.services.task_service import TaskService
-from teamflow.cli.app import run_cli
 
 
 def test_complete_cli_workflow(tmp_path, monkeypatch, capsys):
