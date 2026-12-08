@@ -1,3 +1,4 @@
+import ipaddress
 import logging
 
 import redis
@@ -26,6 +27,20 @@ def get_redis() -> redis.Redis | None:
     return _client
 
 
+def _client_ip(request: Request) -> str:
+    # Render's public edge overwrites CF-Connecting-IP.
+    # Do not use X-Forwarded-For: clients can spoof it.
+    forwarded_ip = request.headers.get("cf-connecting-ip")
+
+    if forwarded_ip:
+        try:
+            return str(ipaddress.ip_address(forwarded_ip.strip()))
+        except ValueError:
+            logger.warning("Ignoring invalid CF-Connecting-IP header")
+
+    return request.client.host if request.client else "unknown"
+
+
 def rate_limit(scope: str, limit: int, window_seconds: int):
     def dependency(request: Request) -> None:
         client = get_redis()
@@ -33,7 +48,7 @@ def rate_limit(scope: str, limit: int, window_seconds: int):
         if client is None:
             return
 
-        ip = request.client.host if request.client else "unknown"
+        ip = _client_ip(request)
         key = f"rl:{scope}:{ip}"
 
         try:

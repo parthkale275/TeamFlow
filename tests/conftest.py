@@ -38,8 +38,9 @@ from teamflow.services.task_service import TaskService
 def disable_rate_limiting(monkeypatch):
     from teamflow import rate_limit
 
-    monkeypatch.setattr(rate_limit, "get_redis", lambda: None)
-    
+    monkeypatch.setattr(rate_limit.settings, "REDIS_URL", None)
+    monkeypatch.setattr(rate_limit, "_client", None)
+
 @pytest.fixture
 def client(tmp_path):
     """API client using the JSON repository and an authenticated test user."""
