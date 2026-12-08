@@ -14,6 +14,7 @@ dependencies = [
     "alembic",
     "pydantic-settings",
     "pwdlib[argon2]>=0.2.1",
+    "redis",
     "PyJWT>=2.10.0"
 ]
 
@@ -30,6 +31,7 @@ testpaths = ["tests"]
 dev = [
     "pytest>=8.0",
     "httpx>=0.27",
+    "fakeredis",
     "pytest-cov>=5.0",
     "ruff>=0.11"
 ]

@@ -178,6 +178,7 @@ DATABASE_URL=postgresql+psycopg://teamflow_user:your_local_password@localhost:54
 TEST_DATABASE_URL=postgresql+psycopg://teamflow_user:your_local_password@localhost:5432/teamflow_test
 
 JWT_SECRET_KEY=change_me_to_a_long_random_string_32chars_min
+REDIS_URL=redis://localhost:6379/0
 ```
 
 Generate a secure JWT secret:
@@ -308,6 +309,19 @@ Authorization: Bearer <jwt-token>
 All task and workspace endpoints require authentication.
 
 Passwords are hashed using Argon2. JWT signatures and expiration are validated on protected requests.
+
+### Rate Limiting
+
+Authentication endpoints use Redis-backed, IP-based rate limiting with fixed 60-second windows:
+
+| Endpoint | Limit |
+|---|---|
+| `POST /auth/login` | 10 requests per IP |
+| `POST /auth/register` | 5 requests per IP |
+
+Requests exceeding these limits receive `429 Too Many Requests` with a `Retry-After` header.
+
+Rate limiting fails open if Redis is unavailable, allowing authentication requests to continue rather than making Redis availability a requirement for authentication.
 
 ## API Reference
 
@@ -516,6 +530,7 @@ PostgreSQL integration tests use a separate `teamflow_test` database. Each test 
 | Migrations | Alembic |
 | Testing | pytest, HTTPX |
 | Infrastructure | Docker Compose |
+| Rate limiting | Redis |
 
 ## Roadmap
 
@@ -529,9 +544,9 @@ PostgreSQL integration tests use a separate `teamflow_test` database. Each test 
 - [x] Role-based workspace permissions
 - [x] Workspace-scoped task access
 - [x] Task assignment and membership validation
-- [ ] Dockerized API application
-- [ ] GitHub Actions CI pipeline
-- [ ] Rate limiting and caching
+- [x] Dockerized API application
+- [x] GitHub Actions CI pipeline
+- [x] Redis-backed authentication rate limiting
 - [ ] Cloud deployment
 - [ ] Comments and activity history
 - [ ] Natural-language task creation

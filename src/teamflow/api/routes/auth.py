@@ -10,6 +10,7 @@ from teamflow.api.schemas.auth import (
 )
 from teamflow.config.settings import settings
 from teamflow.models.user import User
+from teamflow.rate_limit import rate_limit
 from teamflow.security import create_access_token
 from teamflow.services.auth_service import AuthService
 
@@ -23,6 +24,7 @@ router = APIRouter(
     "/register",
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("register", 5, 60))],
 )
 def register(
     user_data: RegisterRequest,
@@ -34,7 +36,11 @@ def register(
     )
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(rate_limit("login", 10, 60))],
+)
 def login(
     credentials: LoginRequest,
     service: AuthService = Depends(get_auth_service),

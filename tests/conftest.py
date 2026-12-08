@@ -34,6 +34,12 @@ from teamflow.repositories.workspace_repository import (
 from teamflow.services.task_service import TaskService
 
 
+@pytest.fixture(autouse=True)
+def disable_rate_limiting(monkeypatch):
+    from teamflow import rate_limit
+
+    monkeypatch.setattr(rate_limit, "get_redis", lambda: None)
+    
 @pytest.fixture
 def client(tmp_path):
     """API client using the JSON repository and an authenticated test user."""
