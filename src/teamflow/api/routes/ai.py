@@ -23,7 +23,17 @@ router = APIRouter(
 @router.post(
     "/{workspace_id}/tasks/parse",
     response_model=AITaskDraftResponse,
-    dependencies=[Depends(rate_limit("ai_parse", 10, 60))],
+    dependencies=[
+        Depends(
+            rate_limit(
+                "ai_parse",
+                10,
+                60,
+                key_dependency=get_current_user,
+                key_builder=lambda user: user.user_id,
+            )
+        )
+    ],
 )
 def parse_task(
     workspace_id: int,
@@ -32,10 +42,19 @@ def parse_task(
     current_user: User = Depends(get_current_user),
 ):
     try:
-        return service.parse_task(
+        draft = service.parse_task(
             text=request.text,
             workspace_id=workspace_id,
             user_id=current_user.user_id,
+            timezone=request.timezone,
+        )
+
+        return AITaskDraftResponse(
+            title=draft.title,
+            description=draft.description,
+            assignee_id=draft.assignee_id,
+            due_date=draft.due_date,
+            warnings=draft.warnings,
         )
     except AIServiceError as exc:
         raise HTTPException(

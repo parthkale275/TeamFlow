@@ -1,4 +1,3 @@
-
 import fakeredis
 import pytest
 import redis
@@ -237,3 +236,110 @@ def test_get_redis_creates_client_when_configured(monkeypatch):
     client = rate_limit.get_redis()
 
     assert client is expected_client
+
+
+def test_ai_rate_limit_is_shared_across_ips_for_same_user(
+    real_auth_postgres_client,
+    fake_redis_client,
+    monkeypatch,
+):
+    from teamflow.config.settings import settings
+
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", None)
+
+    client = real_auth_postgres_client
+    email = "ai-rate-limit-owner@example.com"
+
+    client.post(
+        "/auth/register",
+        json={"email": email, "password": "password123"},
+    )
+    login = client.post(
+        "/auth/login",
+        json={"email": email, "password": "password123"},
+    )
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    workspace = client.post(
+        "/workspaces",
+        json={"name": "Rate Limit Workspace"},
+        headers=headers,
+    )
+    workspace_id = workspace.json()["workspace_id"]
+    url = f"/workspaces/{workspace_id}/tasks/parse"
+
+    for ip in ("203.0.113.10", "203.0.113.11"):
+        for _ in range(5):
+            response = client.post(
+                url,
+                json={"text": "Review the pull request"},
+                headers={
+                    **headers,
+                    "CF-Connecting-IP": ip,
+                },
+            )
+            assert response.status_code == 503
+
+    response = client.post(
+        url,
+        json={"text": "Review the pull request"},
+        headers={
+            **headers,
+            "CF-Connecting-IP": "203.0.113.12",
+        },
+    )
+
+    assert response.status_code == 429
+
+
+def test_ai_rate_limit_is_separate_for_different_users(
+    real_auth_postgres_client,
+    fake_redis_client,
+    monkeypatch,
+):
+    from teamflow.config.settings import settings
+
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", None)
+
+    client = real_auth_postgres_client
+    shared_ip = "203.0.113.20"
+
+    for email in (
+        "ai-rate-limit-first@example.com",
+        "ai-rate-limit-second@example.com",
+    ):
+        client.post(
+            "/auth/register",
+            json={"email": email, "password": "password123"},
+        )
+        login = client.post(
+            "/auth/login",
+            json={"email": email, "password": "password123"},
+        )
+        headers = {
+            "Authorization": f"Bearer {login.json()['access_token']}",
+            "CF-Connecting-IP": shared_ip,
+        }
+
+        workspace = client.post(
+            "/workspaces",
+            json={"name": "Rate Limit Workspace"},
+            headers=headers,
+        )
+        workspace_id = workspace.json()["workspace_id"]
+        url = f"/workspaces/{workspace_id}/tasks/parse"
+
+        for _ in range(10):
+            response = client.post(
+                url,
+                json={"text": "Review the pull request"},
+                headers=headers,
+            )
+            assert response.status_code == 503
+
+        response = client.post(
+            url,
+            json={"text": "Review the pull request"},
+            headers=headers,
+        )
+        assert response.status_code == 429

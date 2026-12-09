@@ -24,7 +24,9 @@ def mock_client(monkeypatch):
 def make_function_call(name="create_task_draft", args=None):
     return SimpleNamespace(
         name=name,
-        args=args if args is not None else {
+        args=args
+        if args is not None
+        else {
             "title": "Review the pull request",
             "description": "Check the implementation.",
             "assignee_hint": "riya",
@@ -131,3 +133,22 @@ def test_parser_converts_provider_error(mock_client):
 
     with pytest.raises(AIServiceError, match="AI service unavailable"):
         parser.parse("Review the PR", "2026-12-09")
+
+
+@pytest.mark.parametrize(
+    "network_error",
+    [
+        RuntimeError("Connection failed"),
+        ConnectionError("Network unreachable"),
+        TimeoutError("Request timed out"),
+    ],
+)
+def test_parser_converts_unexpected_network_errors(mock_client, network_error):
+    mock_client.models.generate_content.side_effect = network_error
+
+    parser = GeminiTaskParser("fake-api-key", "test-model")
+
+    with pytest.raises(AIServiceError, match="AI service unavailable") as exc_info:
+        parser.parse("Review the PR", "2026-12-09")
+
+    assert exc_info.value.__cause__ is network_error

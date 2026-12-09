@@ -405,6 +405,19 @@ and then submit the draft through `POST /tasks`.
 AI parsing requires `GEMINI_API_KEY` to be configured. If it is unavailable,
 the endpoint returns `503 Service Unavailable`.
 
+#### AI Provider and Data Privacy
+
+TeamFlow's live AI task parsing integration uses Google's Gemini API
+with its free usage tier.
+
+Under Google's terms for unpaid Gemini API services, prompts and responses
+may be used to improve Google products and may be reviewed by human reviewers.
+
+Do not submit passwords, confidential business information, personal data,
+or other sensitive information through the AI task parsing feature.
+
+See [Google's Gemini API Additional Terms](https://ai.google.dev/gemini-api/terms).
+
 ### Workspaces
 
 | Method | Endpoint | Description |

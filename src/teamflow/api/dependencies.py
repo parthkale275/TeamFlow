@@ -1,3 +1,4 @@
+from functools import lru_cache
 
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -17,6 +18,14 @@ from teamflow.services.task_service import TaskService
 from teamflow.services.workspace_service import WorkspaceService
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+
+@lru_cache(maxsize=4)
+def _get_gemini_task_parser(
+    api_key: str,
+    model: str,
+) -> GeminiTaskParser:
+    return GeminiTaskParser(api_key=api_key, model=model)
 
 
 def get_task_service(db: Session = Depends(get_db)) -> TaskService:
@@ -69,6 +78,7 @@ def get_current_user(
 
     return user
 
+
 def get_workspace_service(
     db: Session = Depends(get_db),
 ) -> WorkspaceService:
@@ -80,13 +90,14 @@ def get_workspace_service(
         user_repository,
     )
 
+
 def get_ai_task_service(
     db: Session = Depends(get_db),
 ) -> AITaskService:
     parser = None
 
     if settings.GEMINI_API_KEY:
-        parser = GeminiTaskParser(
+        parser = _get_gemini_task_parser(
             api_key=settings.GEMINI_API_KEY,
             model=settings.GEMINI_MODEL,
         )

@@ -2,7 +2,7 @@ import ipaddress
 import logging
 
 import redis
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 
 from teamflow.config.settings import settings
 
@@ -41,15 +41,21 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def rate_limit(scope: str, limit: int, window_seconds: int):
-    def dependency(request: Request) -> None:
+def rate_limit(
+    scope: str,
+    limit: int,
+    window_seconds: int,
+    *,
+    key_dependency=None,
+    key_builder=None,
+):
+    def check_limit(request: Request, identity: str) -> None:
         client = get_redis()
 
         if client is None:
             return
 
-        ip = _client_ip(request)
-        key = f"rl:{scope}:{ip}"
+        key = f"rl:{scope}:{identity}"
 
         try:
             pipe = client.pipeline()
@@ -74,5 +80,21 @@ def rate_limit(scope: str, limit: int, window_seconds: int):
                 detail="Too many requests",
                 headers={"Retry-After": str(max(ttl, 1))},
             )
+
+    if key_dependency is None:
+
+        def dependency(request: Request) -> None:
+            check_limit(request, _client_ip(request))
+
+        return dependency
+
+    if key_builder is None:
+        raise ValueError("key_builder is required with key_dependency")
+
+    def dependency(
+        request: Request,
+        identity=Depends(key_dependency),
+    ) -> None:
+        check_limit(request, str(key_builder(identity)))
 
     return dependency

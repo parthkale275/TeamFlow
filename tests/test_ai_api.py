@@ -1,3 +1,6 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import pytest
 
 from teamflow.api.dependencies import get_ai_task_service
@@ -21,9 +24,7 @@ def create_authenticated_workspace(client, email):
     )
     assert login.status_code == 200
 
-    headers = {
-        "Authorization": f"Bearer {login.json()['access_token']}"
-    }
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
     workspace = client.post(
         "/workspaces",
@@ -38,8 +39,10 @@ def create_authenticated_workspace(client, email):
 class FakeParser:
     def __init__(self, draft):
         self.draft = draft
+        self.calls = []
 
     def parse(self, text, today):
+        self.calls.append({"text": text, "today": today})
         return self.draft
 
 
@@ -83,12 +86,14 @@ def test_parse_task_returns_structured_draft(
 
     override_ai_parser(
         db_session,
-        FakeParser({
-            "title": "Review the pull request",
-            "description": "Check the implementation and tests.",
-            "assignee_hint": "riya",
-            "due_date": "2026-12-12",
-        }),
+        FakeParser(
+            {
+                "title": "Review the pull request",
+                "description": "Check the implementation and tests.",
+                "assignee_hint": "riya",
+                "due_date": "2026-12-12",
+            }
+        ),
     )
 
     try:
@@ -224,12 +229,14 @@ def test_invalid_date_and_unknown_assignee_return_warnings(
 
     override_ai_parser(
         db_session,
-        FakeParser({
-            "title": "Review the pull request",
-            "description": "Check the implementation.",
-            "assignee_hint": "unknown-person",
-            "due_date": "not-a-date",
-        }),
+        FakeParser(
+            {
+                "title": "Review the pull request",
+                "description": "Check the implementation.",
+                "assignee_hint": "unknown-person",
+                "due_date": "not-a-date",
+            }
+        ),
     )
 
     try:
@@ -276,12 +283,14 @@ def test_ambiguous_assignee_returns_warning(
 
     override_ai_parser(
         db_session,
-        FakeParser({
-            "title": "Review the pull request",
-            "description": "Check the implementation.",
-            "assignee_hint": "riya",
-            "due_date": None,
-        }),
+        FakeParser(
+            {
+                "title": "Review the pull request",
+                "description": "Check the implementation.",
+                "assignee_hint": "riya",
+                "due_date": None,
+            }
+        ),
     )
 
     try:
@@ -295,9 +304,7 @@ def test_ambiguous_assignee_returns_warning(
 
     assert response.status_code == 200
     assert response.json()["assignee_id"] is None
-    assert response.json()["warnings"] == [
-        "Assignee could not be matched"
-    ]
+    assert response.json()["warnings"] == ["Assignee could not be matched"]
 
 
 @pytest.mark.parametrize(
@@ -340,3 +347,95 @@ def test_malformed_ai_draft_returns_503(
 
     assert response.status_code == 503
     assert response.json()["detail"] == expected_detail
+
+
+def test_parse_task_uses_india_timezone_by_default(
+    real_auth_postgres_client,
+    db_session,
+):
+    client = real_auth_postgres_client
+    headers, workspace_id = create_authenticated_workspace(
+        client,
+        "ai-timezone-default@example.com",
+    )
+
+    parser = FakeParser(
+        {
+            "title": "Review the PR",
+            "description": "Check the implementation.",
+            "due_date": None,
+        }
+    )
+    override_ai_parser(db_session, parser)
+
+    try:
+        response = client.post(
+            f"/workspaces/{workspace_id}/tasks/parse",
+            json={"text": "Review the PR"},
+            headers=headers,
+        )
+    finally:
+        app.dependency_overrides.pop(get_ai_task_service, None)
+
+    expected_today = datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
+
+    assert response.status_code == 200
+    assert parser.calls[0]["today"] == expected_today
+
+
+def test_parse_task_respects_explicit_timezone(
+    real_auth_postgres_client,
+    db_session,
+):
+    client = real_auth_postgres_client
+    headers, workspace_id = create_authenticated_workspace(
+        client,
+        "ai-timezone-utc@example.com",
+    )
+
+    parser = FakeParser(
+        {
+            "title": "Review the PR",
+            "description": "Check the implementation.",
+            "due_date": None,
+        }
+    )
+    override_ai_parser(db_session, parser)
+
+    try:
+        response = client.post(
+            f"/workspaces/{workspace_id}/tasks/parse",
+            json={
+                "text": "Review the PR",
+                "timezone": "UTC",
+            },
+            headers=headers,
+        )
+    finally:
+        app.dependency_overrides.pop(get_ai_task_service, None)
+
+    expected_today = datetime.now(ZoneInfo("UTC")).date().isoformat()
+
+    assert response.status_code == 200
+    assert parser.calls[0]["today"] == expected_today
+
+
+def test_parse_task_rejects_invalid_timezone(
+    real_auth_postgres_client,
+):
+    client = real_auth_postgres_client
+    headers, workspace_id = create_authenticated_workspace(
+        client,
+        "ai-timezone-invalid@example.com",
+    )
+
+    response = client.post(
+        f"/workspaces/{workspace_id}/tasks/parse",
+        json={
+            "text": "Review the PR",
+            "timezone": "Invalid/Timezone",
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 422

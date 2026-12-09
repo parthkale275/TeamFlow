@@ -1,9 +1,10 @@
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError as PydanticValidationError
 
-from teamflow.api.schemas.ai import AITaskDraftResponse
 from teamflow.exceptions import NotAWorkspaceMember
+from teamflow.models.task_draft import TaskDraft
 from teamflow.repositories.user_repository import UserRepository
 from teamflow.repositories.workspace_repository import WorkspaceRepository
 from teamflow.services.ai_task_parser import AIServiceError
@@ -25,23 +26,22 @@ class AITaskService:
         text: str,
         workspace_id: int,
         user_id: int,
-    ) -> AITaskDraftResponse:
+        timezone: str = "Asia/Kolkata",
+    ) -> TaskDraft:
         membership = self.workspace_repository.get_membership(
             workspace_id,
             user_id,
         )
 
         if membership is None:
-            raise NotAWorkspaceMember(
-                "You are not a member of this workspace"
-            )
+            raise NotAWorkspaceMember("You are not a member of this workspace")
 
         if self.parser is None:
             raise AIServiceError("AI feature not configured")
 
         raw_draft = self.parser.parse(
             text=text,
-            today=date.today().isoformat(),
+            today=datetime.now(ZoneInfo(timezone)).date().isoformat(),
         )
 
         if not isinstance(raw_draft, dict):
@@ -61,6 +61,9 @@ class AITaskService:
 
             title = title.strip()
             description = description.strip()
+
+            if not title:
+                raise AIServiceError("AI returned invalid task data")
 
             if len(title) > 200:
                 title = title[:200].rstrip()
@@ -82,7 +85,7 @@ class AITaskService:
             if assignee_hint and assignee_id is None:
                 warnings.append("Assignee could not be matched")
 
-            return AITaskDraftResponse(
+            return TaskDraft(
                 title=title,
                 description=description,
                 assignee_id=assignee_id,

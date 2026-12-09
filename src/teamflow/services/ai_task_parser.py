@@ -1,8 +1,11 @@
+import logging
 
 from google import genai
-from google.genai import errors, types
+from google.genai import types
 
 from teamflow.exceptions import TeamFlowError
+
+logger = logging.getLogger(__name__)
 
 
 class AIServiceError(TeamFlowError):
@@ -27,15 +30,11 @@ TOOL = types.Tool(
                     },
                     "assignee_hint": {
                         "type": ["string", "null"],
-                        "description": (
-                            "Person's name exactly as written, or null."
-                        ),
+                        "description": ("Person's name exactly as written, or null."),
                     },
                     "due_date": {
                         "type": ["string", "null"],
-                        "description": (
-                            "Due date in YYYY-MM-DD format, or null."
-                        ),
+                        "description": ("Due date in YYYY-MM-DD format, or null."),
                     },
                 },
                 "required": ["title", "description", "assignee_hint", "due_date"],
@@ -88,7 +87,8 @@ class GeminiTaskParser:
                     max_output_tokens=400,
                 ),
             )
-        except errors.APIError as exc:
+        except Exception as exc:
+            logger.warning("Gemini request failed", exc_info=True)
             raise AIServiceError("AI service unavailable") from exc
 
         function_calls = response.function_calls

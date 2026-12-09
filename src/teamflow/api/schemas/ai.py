@@ -1,6 +1,7 @@
 from datetime import date
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class AITaskParseRequest(BaseModel):
@@ -10,6 +11,21 @@ class AITaskParseRequest(BaseModel):
     )
 
     text: str = Field(min_length=1, max_length=500)
+    timezone: str = Field(
+        default="Asia/Kolkata",
+        min_length=1,
+        max_length=100,
+    )
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError("Invalid timezone") from exc
+
+        return value
 
 
 class AITaskDraftResponse(BaseModel):
