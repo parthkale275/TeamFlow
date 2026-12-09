@@ -73,6 +73,9 @@ class GeminiTaskParser:
                 contents=text,
                 config=types.GenerateContentConfig(
                     system_instruction=SYSTEM.format(today=today),
+                    thinking_config=types.ThinkingConfig(
+                        thinking_level=types.ThinkingLevel.LOW
+                    ),
                     tools=[TOOL],
                     tool_config=types.ToolConfig(
                         function_calling_config=types.FunctionCallingConfig(
