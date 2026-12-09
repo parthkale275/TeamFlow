@@ -13,6 +13,7 @@ The project follows a layered architecture with separate API, service, domain, a
 - Filter tasks by status and workspace
 - Paginated task listing
 - Workspace-scoped task visibility
+- Optional due dates for tasks
 
 ### Workspaces and Collaboration
 - Create and manage workspaces
@@ -31,6 +32,7 @@ The project follows a layered architecture with separate API, service, domain, a
 - Protected task and workspace endpoints
 - Authenticated user identity assigned automatically during task creation
 - Centralized exception handling
+
 
 ### Engineering
 - Layered architecture and repository pattern
@@ -312,16 +314,17 @@ Passwords are hashed using Argon2. JWT signatures and expiration are validated o
 
 ### Rate Limiting
 
-Authentication endpoints use Redis-backed, IP-based rate limiting with fixed 60-second windows:
+Authentication and AI parsing endpoints use Redis-backed, IP-based rate limiting with fixed 60-second windows:
 
 | Endpoint | Limit |
 |---|---|
 | `POST /auth/login` | 10 requests per IP |
 | `POST /auth/register` | 5 requests per IP |
+| `POST /workspaces/{workspace_id}/tasks/parse` | 10 requests per IP |
 
 Requests exceeding these limits receive `429 Too Many Requests` with a `Retry-After` header.
 
-Rate limiting fails open if Redis is unavailable, allowing authentication requests to continue rather than making Redis availability a requirement for authentication.
+Rate limiting fails open if Redis is unavailable, allowing requests to continue rather than making Redis availability a requirement for API availability.
 
 ## API Reference
 
@@ -371,6 +374,36 @@ GET /tasks?workspace_id=1&status=pending&limit=20&offset=0
 - `status`: Optional task status filter
 - `limit`: Number of results, from 1 to 100 (default 100)
 - `offset`: Number of results to skip (default 0)
+
+### AI Task Parsing
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/workspaces/{workspace_id}/tasks/parse` | Parse natural language into a task draft |
+
+Example request:
+
+`POST /workspaces/1/tasks/parse`
+
+```json
+{
+  "text": "Ask Riya to review the PR by Friday"
+}
+```
+
+The endpoint returns a structured draft containing:
+
+- `title`: Extracted task title
+- `description`: Extracted task description
+- `assignee_id`: Resolved workspace member ID, if available
+- `due_date`: Parsed due date, if available
+- `warnings`: Information about ambiguous or unresolved fields
+
+The endpoint does not create a task. The client must obtain user confirmation
+and then submit the draft through `POST /tasks`.
+
+AI parsing requires `GEMINI_API_KEY` to be configured. If it is unavailable,
+the endpoint returns `503 Service Unavailable`.
 
 ### Workspaces
 
@@ -549,7 +582,7 @@ PostgreSQL integration tests use a separate `teamflow_test` database. Each test 
 - [x] Redis-backed authentication rate limiting
 - [ ] Cloud deployment
 - [ ] Comments and activity history
-- [ ] Natural-language task creation
+- [x] AI-powered natural-language task parsing
 
 ---
 

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -12,6 +12,7 @@ class TaskCreate(BaseModel):
     description: str = Field(default="", max_length=5000)
     workspace_id: int = Field(gt=0)
     assignee_id: int | None = Field(default=None, gt=0)
+    due_date: date | None = None
 
 
 class TaskResponse(BaseModel):

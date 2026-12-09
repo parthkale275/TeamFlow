@@ -62,6 +62,7 @@ def create_task(
         workspace_id=task_data.workspace_id,
         created_by=current_user.user_id,
         assignee_id=task_data.assignee_id,
+        due_date=task_data.due_date
     )
 
 

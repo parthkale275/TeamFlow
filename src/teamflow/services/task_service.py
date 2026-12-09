@@ -1,4 +1,6 @@
 
+from datetime import date, datetime, time, timezone
+
 from teamflow.exceptions import (
     NotAWorkspaceMember,
     PermissionDenied,
@@ -87,6 +89,7 @@ class TaskService:
         workspace_id: int,
         created_by: int,
         assignee_id: int | None = None,
+        due_date: date | None = None,
     ) -> Task:
         if workspace_id <= 0:
             raise ValidationError("Invalid workspace ID")
@@ -114,6 +117,11 @@ class TaskService:
             workspace_id=workspace_id,
             created_by=created_by,
             assignee_id=assignee_id,
+            due_date=(
+                datetime.combine(due_date, time.min, tzinfo=timezone.utc)
+                if due_date is not None
+                else None
+            ),
         )
 
         return self.repository.add(task)

@@ -4,6 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from teamflow.api.routes.ai import router as ai_router
 from teamflow.api.routes.auth import router as auth_router
 from teamflow.api.routes.tasks import router as tasks_router
 from teamflow.api.routes.workspaces import router as workspaces_router
@@ -118,3 +119,4 @@ def readiness_check(db: Session = Depends(get_db)):
 app.include_router(tasks_router)
 app.include_router(auth_router)
 app.include_router(workspaces_router)
+app.include_router(ai_router)

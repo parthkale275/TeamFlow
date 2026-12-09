@@ -4,11 +4,14 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from teamflow.config.settings import settings
 from teamflow.db.session import get_db
 from teamflow.repositories.postgres_task_repository import PostgresTaskRepository
 from teamflow.repositories.user_repository import UserRepository
 from teamflow.repositories.workspace_repository import WorkspaceRepository
 from teamflow.security import decode_access_token
+from teamflow.services.ai_task_parser import GeminiTaskParser
+from teamflow.services.ai_task_service import AITaskService
 from teamflow.services.auth_service import AuthService
 from teamflow.services.task_service import TaskService
 from teamflow.services.workspace_service import WorkspaceService
@@ -75,4 +78,21 @@ def get_workspace_service(
     return WorkspaceService(
         workspace_repository,
         user_repository,
+    )
+
+def get_ai_task_service(
+    db: Session = Depends(get_db),
+) -> AITaskService:
+    parser = None
+
+    if settings.GEMINI_API_KEY:
+        parser = GeminiTaskParser(
+            api_key=settings.GEMINI_API_KEY,
+            model=settings.GEMINI_MODEL,
+        )
+
+    return AITaskService(
+        parser=parser,
+        workspace_repository=WorkspaceRepository(db),
+        user_repository=UserRepository(db),
     )
