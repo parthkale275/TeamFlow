@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     TEST_DATABASE_URL: str | None = None
     REDIS_URL: str | None = None
     GEMINI_API_KEY: str | None = None
-    GEMINI_MODEL: str = "gemini-3.8-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
     JWT_SECRET_KEY: str = Field(min_length=32)
     JWT_ALGORITHM: str = "HS256"
