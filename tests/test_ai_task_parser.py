@@ -152,3 +152,17 @@ def test_parser_converts_unexpected_network_errors(mock_client, network_error):
         parser.parse("Review the PR", "2026-12-09")
 
     assert exc_info.value.__cause__ is network_error
+
+
+def test_parser_limits_retries_and_sets_timeout(monkeypatch):
+    client_cls = MagicMock()
+    monkeypatch.setattr(
+        "teamflow.services.ai_task_parser.genai.Client",
+        client_cls,
+    )
+
+    GeminiTaskParser("fake-api-key", "test-model")
+
+    http_options = client_cls.call_args.kwargs["http_options"]
+    assert http_options.timeout == 15_000
+    assert http_options.retry_options.attempts == 2

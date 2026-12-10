@@ -62,7 +62,10 @@ class GeminiTaskParser:
     def __init__(self, api_key: str, model: str):
         self._client = genai.Client(
             api_key=api_key,
-            http_options=types.HttpOptions(timeout=15_000),
+            http_options=types.HttpOptions(
+                timeout=15_000,
+                retry_options=types.HttpRetryOptions(attempts=2),
+            ),
         )
         self._model = model
 
