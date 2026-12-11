@@ -1,602 +1,233 @@
 # TeamFlow
 
-A collaborative task management backend built with **Python, FastAPI, and PostgreSQL**. TeamFlow supports authenticated users, shared workspaces, role-based membership management, task assignment, and workspace-scoped task access.
+[![CI](https://github.com/parthkale275/TeamFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/parthkale275/TeamFlow/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.12-blue)
+![Tests](https://img.shields.io/badge/tests-191%20passing-brightgreen)
+![Coverage](https://img.shields.io/badge/coverage-91%25-brightgreen)
 
-The project follows a layered architecture with separate API, service, domain, and repository layers. It also supports JSON-based persistence for its CLI and PostgreSQL persistence for the REST API.
+A multi-tenant task management backend built with **FastAPI, PostgreSQL, Redis, and Docker**. TeamFlow supports JWT authentication, shared workspaces with role-based permissions, task assignment, Redis rate limiting, and an LLM-powered natural-language task parser.
 
-## Features
+**Live demo:** <https://teamflow-api-21fb.onrender.com/docs>
+Hosted on free tiers (Render, Neon, Upstash), so the first request after a quiet period can take up to a minute while the service wakes up.
 
-### Task Management
-- Create, view, update, and delete tasks
-- Task statuses: `pending`, `in_progress`, `completed`
-- Assign tasks to workspace members
-- Filter tasks by status and workspace
-- Paginated task listing
-- Workspace-scoped task visibility
-- Optional due dates for tasks
+## Highlights
 
-### Workspaces and Collaboration
-- Create and manage workspaces
-- Workspace creators automatically become owners
-- Add existing registered users by email
-- Membership roles: `owner`, `admin`, and `member`
-- Role-based authorization for workspace operations
-- Prevent removal or demotion of the last owner
-- Restrict task assignment to workspace members
-- Prevent users from accessing workspaces they do not belong to
-
-### Authentication and Security
-- User registration and login
-- Argon2 password hashing
-- JWT-based authentication
-- Protected task and workspace endpoints
-- Authenticated user identity assigned automatically during task creation
-- Centralized exception handling
-
-
-### Engineering
-- Layered architecture and repository pattern
-- PostgreSQL persistence using SQLAlchemy
-- Alembic database migrations
-- JSON repository for CLI usage
-- Pydantic request and response validation
-- Automated tests using pytest
-- Separate PostgreSQL test database
-- Docker Compose for local PostgreSQL setup
+- **Layered architecture:** routes → services → repository interface → storage, with domain exceptions translated to HTTP errors in one place.
+- **Workspaces and RBAC:** `owner`, `admin`, and `member` roles. Non-members get `404`, so a workspace's existence is never leaked.
+- **Safe membership changes:** workspace row locking serializes concurrent changes, and the last owner can never be removed or demoted.
+- **Authentication:** Argon2 password hashing and short-lived JWTs.
+- **Redis rate limiting:** fixed-window limits that fail open if Redis is down.
+- **AI task parsing:** turns text such as "ask Riya to review the PR by Friday" into a draft task. The model only suggests; your code validates and resolves everything.
+- **Production setup:** Docker image, GitHub Actions CI (lint, tests, migrations, image build), Alembic migrations, deployed to Render with Neon PostgreSQL.
+- **191 tests at 91% coverage**, run against a real PostgreSQL database.
 
 ## Architecture
 
-```text
-                   Client
-                 /       \
-                /         \
-               CLI        FastAPI
-                |            |
-                |            v
-                |        API Routes
-                |            |
-                |            v
-                |         Services
-                |            |
-                |            v
-                |    Repository Protocol
-                |        /        \
-                |       /          \
-                v      v            v
-              JSON Repository   PostgreSQL Repository
-                                     |
-                                     v
-                                 SQLAlchemy
-                                     |
-                                     v
-                                  PostgreSQL
+```mermaid
+flowchart LR
+    Client --> API[FastAPI routes]
+    API --> Service[Services]
+    Service --> Repo[Repository interface]
+    Repo --> PG[(PostgreSQL)]
+    Repo --> JSON[(JSON file, CLI only)]
+    API --> Redis[(Redis rate limits)]
+    Service --> LLM[Gemini API]
 ```
 
-Authentication is handled through FastAPI dependencies. Protected routes validate JWTs and resolve the current user before executing application operations.
+Dependency direction: **API → service → repository → storage**. Services raise domain exceptions and never touch HTTP or print; `api/main.py` maps them to status codes.
 
-### Project Structure
+| Layer | Responsibility |
+|---|---|
+| `api/` | Routes, Pydantic schemas, FastAPI dependencies, exception handlers |
+| `services/` | Business rules, authorization, AI parsing workflow |
+| `repositories/` | Persistence (PostgreSQL via SQLAlchemy, JSON for the CLI) |
+| `models/` | Domain objects: tasks, users, workspaces, task drafts |
+| `db/` | SQLAlchemy tables and sessions |
+| `security.py`, `rate_limit.py` | Password hashing and JWTs; Redis rate limiter |
+
+### Design decisions
+
+- **The AI never decides who gets assigned.** The model returns only a name hint. Application code matches it against the workspace's members, and an ambiguous or unknown hint yields `null` plus a warning. User text is treated as data, and the model's output is validated before use.
+- **The parser returns a draft and creates nothing.** The client confirms, then calls `POST /tasks`, which keeps a human in the loop.
+- **Concurrent membership changes** run under a row lock on the workspace, so two admins cannot race the last owner out.
+- **Rate limiting fails open.** A Redis outage must not take login down.
+
+## Project structure
 
 ```text
 TeamFlow/
+├── .github/workflows/ci.yml      # lint, tests, migration check, Docker build
+├── docker/init-test-db.sql       # creates the test database on first start
+├── migrations/versions/          # Alembic: tasks, users, workspaces + memberships
 ├── src/teamflow/
 │   ├── api/
-│   │   ├── routes/
-│   │   │   ├── auth.py
-│   │   │   ├── tasks.py
-│   │   │   └── workspaces.py
-│   │   ├── schemas/
-│   │   │   ├── auth.py
-│   │   │   ├── task.py
-│   │   │   └── workspace.py
-│   │   ├── dependencies.py
-│   │   └── main.py
-│   ├── cli/
-│   ├── config/
-│   ├── db/
-│   │   ├── models.py
-│   │   └── session.py
-│   ├── models/
-│   ├── repositories/
-│   │   ├── base.py
-│   │   ├── task_repository.py
-│   │   ├── postgres_task_repository.py
-│   │   ├── user_repository.py
-│   │   └── workspace_repository.py
-│   ├── services/
-│   │   ├── auth_service.py
-│   │   ├── task_service.py
-│   │   └── workspace_service.py
-│   ├── security.py
+│   │   ├── routes/               # auth, tasks, workspaces, ai
+│   │   ├── schemas/              # request/response models
+│   │   ├── dependencies.py       # DI: services, current user, parser
+│   │   └── main.py               # app, error handlers, health checks
+│   ├── cli/                      # interactive CLI (JSON storage)
+│   ├── config/settings.py        # environment-based configuration
+│   ├── db/                       # SQLAlchemy models and sessions
+│   ├── models/                   # task, user, workspace, task_draft
+│   ├── repositories/             # task (JSON + Postgres), user, workspace
+│   ├── services/                 # auth, task, workspace, ai_task_parser/service
 │   ├── exceptions.py
-│   └── main.py
-├── migrations/
-│   └── versions/
-├── tests/
-├── docker/
-│   └── init-test-db.sql
-├── data/
-├── docker-compose.yml
+│   ├── rate_limit.py
+│   ├── security.py
+│   └── main.py                   # CLI entry point (`teamflow` command)
+├── tests/                        # unit, API, and PostgreSQL integration tests
+├── Dockerfile
+├── docker-compose.yml            # api + postgres + redis
 ├── alembic.ini
 ├── pyproject.toml
-└── README.md
+└── .env.example
 ```
 
-### Architectural Responsibilities
+## Quick start
 
-- **Models:** Domain entities such as tasks, users, workspaces, and memberships.
-- **Repositories:** Persistence operations, separated from business logic.
-- **Services:** Business rules, validation, and authorization.
-- **API:** FastAPI routes, dependency injection, and Pydantic schemas.
-- **Database:** SQLAlchemy ORM models and database sessions.
-- **Migrations:** Alembic-managed database schema changes.
-- **Security:** Password hashing, JWT creation, and token validation.
-- **CLI:** Command-line task management using JSON persistence.
-
-## Getting Started
-
-### Requirements
-
-- Python 3.10+
-- Docker and Docker Compose
-- Git
-
-### 1. Clone the Repository
+### Whole stack with Docker
 
 ```bash
-git clone https://github.com/parthkale275/TeamFlow.git
-cd TeamFlow
+cp .env.example .env              # then set JWT_SECRET_KEY (see below)
+docker compose up --build
 ```
 
-### 2. Create a Virtual Environment
+The API starts at <http://localhost:8000> (docs at `/docs`). The container applies migrations on startup.
+
+### Local development
+
+Requires Python 3.10+ and Docker.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-```
-
-### 3. Install Dependencies
-
-```bash
+git clone https://github.com/parthkale275/TeamFlow.git && cd TeamFlow
+python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-```
-
-### 4. Configure Environment Variables
-
-Create your local environment file:
-
-```bash
-cp .env.example .env
-```
-
-Configure the database credentials and application settings:
-
-```env
-POSTGRES_DB=teamflow
-POSTGRES_USER=teamflow_user
-POSTGRES_PASSWORD=your_local_password
-
-DATABASE_URL=postgresql+psycopg://teamflow_user:your_local_password@localhost:5432/teamflow
-
-TEST_DATABASE_URL=postgresql+psycopg://teamflow_user:your_local_password@localhost:5432/teamflow_test
-
-JWT_SECRET_KEY=change_me_to_a_long_random_string_32chars_min
-REDIS_URL=redis://localhost:6379/0
-```
-
-Generate a secure JWT secret:
-
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(48))"
-```
-
-Use the same database password in both connection URLs as the `POSTGRES_PASSWORD` value.
-
-Never commit `.env` or real credentials.
-
-### 5. Start PostgreSQL
-
-```bash
-docker compose up -d
-```
-
-Check the container:
-
-```bash
-docker compose ps
-```
-
-The database is exposed locally on `localhost:5432`.
-
-### 6. Create the Test Database
-
-The Docker initialization script creates the dedicated `teamflow_test` database when PostgreSQL initializes a new data volume.
-
-For an existing volume, the initialization script does not run again. If the test database is missing, create it manually:
-
-```bash
-docker compose exec postgres psql -U teamflow_user -d postgres \
-  -c "CREATE DATABASE teamflow_test OWNER teamflow_user;"
-```
-
-Skip this step if the test database already exists.
-
-### 7. Apply Database Migrations
-
-```bash
+cp .env.example .env              # set JWT_SECRET_KEY and passwords
+docker compose up -d postgres redis
 alembic upgrade head
-```
-
-Verify the current migration:
-
-```bash
-alembic current
-```
-
-Check that the database schema matches the SQLAlchemy models:
-
-```bash
-alembic check
-```
-
-## Running the Application
-
-### Start the REST API
-
-```bash
 uvicorn teamflow.api.main:app --reload
 ```
 
-The API is available at:
+Generate a secret: `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Never commit `.env`.
 
-`http://127.0.0.1:8000`
-
-Interactive Swagger documentation:
-
-`http://127.0.0.1:8000/docs`
-
-### Run the CLI
+The test database (`teamflow_test`) is created automatically the first time the Postgres volume is initialised. If your volume already existed, create it once:
 
 ```bash
-teamflow
+docker compose exec postgres psql -U teamflow_user -d postgres -c "CREATE DATABASE teamflow_test;"
 ```
 
-The CLI uses JSON persistence, while the FastAPI application uses PostgreSQL.
+### Configuration
 
-## Authentication
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | yes | `postgresql+psycopg://user:pass@host:5432/db` |
+| `JWT_SECRET_KEY` | yes | 32+ character signing key |
+| `TEST_DATABASE_URL` | tests | Database name must end in `_test`; Postgres tests are skipped without it |
+| `REDIS_URL` | no | Enables rate limiting; unset means rate limiting is off |
+| `GEMINI_API_KEY` | no | Enables AI parsing; unset returns `503` on that endpoint |
+| `GEMINI_MODEL` | no | Defaults to `gemini-3.5-flash-lite` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | no | Defaults to `30` |
 
-TeamFlow uses JWT-based authentication.
+## API overview
 
-### Register
+Full interactive documentation is at `/docs`. All task, workspace, and AI endpoints require `Authorization: Bearer <token>`.
 
-`POST /auth/register`
-
-```json
-{
-  "email": "user@example.com",
-  "password": "password123"
-}
-```
-
-### Login
-
-`POST /auth/login`
-
-```json
-{
-  "email": "user@example.com",
-  "password": "password123"
-}
-```
-
-A successful login returns:
-
-```json
-{
-  "access_token": "<jwt-token>",
-  "token_type": "bearer",
-  "expires_in": 1800
-}
-```
-
-### Get the Authenticated User
-
-`GET /auth/me`
-
-Include the access token:
-
-```http
-Authorization: Bearer <jwt-token>
-```
-
-All task and workspace endpoints require authentication.
-
-Passwords are hashed using Argon2. JWT signatures and expiration are validated on protected requests.
-
-### Rate Limiting
-
-Authentication and AI parsing endpoints use Redis-backed, IP-based rate limiting with fixed 60-second windows:
-
-| Endpoint | Limit |
+| Area | Endpoints |
 |---|---|
-| `POST /auth/login` | 10 requests per IP |
-| `POST /auth/register` | 5 requests per IP |
-| `POST /workspaces/{workspace_id}/tasks/parse` | 10 requests per IP |
+| Health | `GET /` · `GET /health/ready` (checks the database) |
+| Auth | `POST /auth/register` · `POST /auth/login` · `GET /auth/me` |
+| Tasks | `GET /tasks` (filters: `status`, `workspace_id`; paging: `limit`, `offset`) · `GET /tasks/{id}` · `POST /tasks` · `PATCH /tasks/{id}/title` · `PATCH /tasks/{id}/status` · `DELETE /tasks/{id}` |
+| Workspaces | `POST /workspaces` · `GET /workspaces` · `GET/DELETE /workspaces/{id}` |
+| Members | `POST/GET /workspaces/{id}/members` · `PATCH/DELETE /workspaces/{id}/members/{user_id}` |
+| AI | `POST /workspaces/{id}/tasks/parse` |
 
-Requests exceeding these limits receive `429 Too Many Requests` with a `Retry-After` header.
+Quick try:
 
-Rate limiting fails open if Redis is unavailable, allowing requests to continue rather than making Redis availability a requirement for API availability.
-
-## API Reference
-
-### Authentication
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/auth/register` | Register a user |
-| `POST` | `/auth/login` | Login and obtain a JWT |
-| `GET` | `/auth/me` | Get the authenticated user |
-
-### Tasks
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/tasks` | List accessible tasks |
-| `GET` | `/tasks/{task_id}` | Get a task |
-| `POST` | `/tasks` | Create a task |
-| `PATCH` | `/tasks/{task_id}/title` | Update task title |
-| `PATCH` | `/tasks/{task_id}/status` | Update task status |
-| `DELETE` | `/tasks/{task_id}` | Delete a task |
-
-Example task creation:
-
-`POST /tasks`
-
-```json
-{
-  "title": "Implement authentication",
-  "description": "Add JWT-based authentication",
-  "workspace_id": 1,
-  "assignee_id": 2
-}
+```bash
+B=http://localhost:8000
+curl -X POST $B/auth/register -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"a-strong-password"}'
+TOKEN=$(curl -s -X POST $B/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"a-strong-password"}' \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
+curl -X POST $B/workspaces -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"name":"Engineering"}'
 ```
 
-`assignee_id` is optional. If provided, the assignee must belong to the same workspace.
+### Permissions
 
-The task creator is derived from the authenticated user, not supplied by the client.
+| Action | Owner | Admin | Member |
+|---|---|---|---|
+| View workspace, list members, create tasks | ✓ | ✓ | ✓ |
+| Update status of a task assigned to you | ✓ | ✓ | ✓ |
+| Rename or delete your own tasks | ✓ | ✓ | ✓ |
+| Rename, delete, or update others' tasks | ✓ | ✓ | – |
+| Add members | ✓ | ✓ | – |
+| Remove members | ✓ | ordinary members only | leave yourself |
+| Change roles, delete workspace | ✓ | – | – |
 
-Task listing supports query parameters:
+- Non-members receive `404`; members lacking permission receive `403`.
+- A task's assignee must be a member of its workspace. Removing a member clears their assignments.
+- The last owner cannot be removed or demoted.
 
-```http
-GET /tasks?workspace_id=1&status=pending&limit=20&offset=0
-```
-
-- `workspace_id`: Optional workspace filter
-- `status`: Optional task status filter
-- `limit`: Number of results, from 1 to 100 (default 100)
-- `offset`: Number of results to skip (default 0)
-
-### AI Task Parsing
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/workspaces/{workspace_id}/tasks/parse` | Parse natural language into a task draft |
-
-Example request:
+### AI task parsing
 
 `POST /workspaces/1/tasks/parse`
 
 ```json
-{
-  "text": "Ask Riya to review the PR by Friday"
-}
+{ "text": "Ask Riya to review the PR by Friday", "timezone": "Asia/Kolkata" }
 ```
 
-The endpoint returns a structured draft containing:
+Returns a draft (`title`, `description`, `assignee_id`, `due_date`, `warnings`). Text is limited to 500 characters; `timezone` is optional and used to resolve relative dates like "Friday". Provider failures return `503`, and the model call is bounded by a timeout and one retry.
 
-- `title`: Extracted task title
-- `description`: Extracted task description
-- `assignee_id`: Resolved workspace member ID, if available
-- `due_date`: Parsed due date, if available
-- `warnings`: Information about ambiguous or unresolved fields
+> **Data privacy:** the live demo uses Google's free Gemini API tier. Under Google's terms for unpaid services, prompts and responses may be used to improve Google products and may be reviewed by humans. Do not enter passwords, confidential, or personal information. See [Google's Gemini API terms](https://ai.google.dev/gemini-api/terms).
 
-The endpoint does not create a task. The client must obtain user confirmation
-and then submit the draft through `POST /tasks`.
+### Rate limits
 
-AI parsing requires `GEMINI_API_KEY` to be configured. If it is unavailable,
-the endpoint returns `503 Service Unavailable`.
+Fixed 60-second windows, backed by Redis. Exceeding a limit returns `429` with a `Retry-After` header.
 
-#### AI Provider and Data Privacy
-
-TeamFlow's live AI task parsing integration uses Google's Gemini API
-with its free usage tier.
-
-Under Google's terms for unpaid Gemini API services, prompts and responses
-may be used to improve Google products and may be reviewed by human reviewers.
-
-Do not submit passwords, confidential business information, personal data,
-or other sensitive information through the AI task parsing feature.
-
-See [Google's Gemini API Additional Terms](https://ai.google.dev/gemini-api/terms).
-
-### Workspaces
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/workspaces` | Create a workspace |
-| `GET` | `/workspaces` | List the user's workspaces |
-| `GET` | `/workspaces/{workspace_id}` | Get a workspace |
-| `DELETE` | `/workspaces/{workspace_id}` | Delete a workspace |
-| `POST` | `/workspaces/{workspace_id}/members` | Add an existing user |
-| `GET` | `/workspaces/{workspace_id}/members` | List workspace members |
-| `PATCH` | `/workspaces/{workspace_id}/members/{user_id}` | Update a member's role |
-| `DELETE` | `/workspaces/{workspace_id}/members/{user_id}` | Remove a member |
-
-Create a workspace:
-
-`POST /workspaces`
-
-```json
-{
-  "name": "Engineering"
-}
-```
-
-Add a member:
-
-`POST /workspaces/1/members`
-
-```json
-{
-  "email": "member@example.com",
-  "role": "member"
-}
-```
-
-Available roles:
-
-- `owner`
-- `admin`
-- `member`
-
-Update a member's role:
-
-`PATCH /workspaces/1/members/2`
-
-```json
-{
-  "role": "admin"
-}
-```
-
-### Authorization Rules
-
-| Operation | Owner | Admin | Member |
-|---|---|---|---|
-| View workspace | Yes | Yes | Yes |
-| List workspace members | Yes | Yes | Yes |
-| Create tasks | Yes | Yes | Yes |
-| Update own tasks | Yes | Yes | Yes |
-| Update another member's tasks | Yes | Yes | No |
-| Delete another member's tasks | Yes | Yes | No |
-| Add members | Yes | Yes | No |
-| Remove members | Yes | Yes, with restrictions | No |
-| Change member roles | Yes | No | No |
-| Delete workspace | Yes | No | No |
-
-Additional authorization behavior:
-
-- Users cannot access workspaces they do not belong to.
-- Non-member workspace and task access returns `404`.
-- Unauthorized operations within a workspace return `403`.
-- Admins cannot assign the owner role or manage other admins.
-- The last workspace owner cannot be removed or demoted.
-- Only existing registered users can be added.
-
-## Database Management
-
-SQLAlchemy manages database persistence, while Alembic manages schema migrations.
-
-Generate a migration after changing database models:
-
-```bash
-alembic revision --autogenerate -m "describe your changes"
-```
-
-Review the generated migration before applying it.
-
-Apply migrations:
-
-```bash
-alembic upgrade head
-```
-
-Inspect migration status:
-
-```bash
-alembic current
-alembic history
-alembic check
-```
-
-Roll back one migration when appropriate:
-
-```bash
-alembic downgrade -1
-```
-
-Always review downgrade operations before running them, especially against databases containing data.
-
-## Running Tests
-
-Run the complete suite:
-
-```bash
-pytest -v
-```
-
-Run quietly:
-
-```bash
-pytest -q
-```
-
-Run with coverage:
-
-```bash
-pytest --cov=teamflow --cov-report=term-missing -q
-```
-
-The test suite covers:
-
-- CLI functionality
-- Domain and service-layer behavior
-- JSON repository operations
-- PostgreSQL repository operations
-- FastAPI endpoints and validation
-- User registration and authentication
-- JWT validation and authentication failures
-- Workspace creation and membership management
-- Role-based authorization
-- Task and workspace access isolation
-- PostgreSQL integration
-
-PostgreSQL integration tests use a separate `teamflow_test` database. Each test runs inside a transaction that is rolled back afterward.
-
-## Tech Stack
-
-| Component | Technology |
+| Endpoint | Limit |
 |---|---|
-| Language | Python |
-| API framework | FastAPI |
-| Validation | Pydantic |
-| Authentication | PyJWT |
-| Password hashing | Argon2 via pwdlib |
-| Database | PostgreSQL |
-| ORM | SQLAlchemy |
-| Migrations | Alembic |
-| Testing | pytest, HTTPX |
-| Infrastructure | Docker Compose |
-| Rate limiting | Redis |
+| `POST /auth/login` | 10 per client IP |
+| `POST /auth/register` | 5 per client IP |
+| `POST /workspaces/{id}/tasks/parse` | 10 per user |
+
+Behind Render, the client IP is read from Cloudflare's `CF-Connecting-IP` header. If you deploy somewhere without Cloudflare in front, change `_client_ip` in `rate_limit.py`, or the header could be spoofed.
+
+## Database migrations
+
+```bash
+alembic upgrade head                                   # apply
+alembic revision --autogenerate -m "describe change"   # create (review the file!)
+alembic check                                          # models and migrations agree?
+alembic downgrade -1                                   # roll back one step
+```
+
+## Testing and CI
+
+```bash
+pytest -q                                  # all tests
+pytest --cov=teamflow --cov-report=term-missing
+```
+
+- PostgreSQL tests use the separate `teamflow_test` database, with each test rolled back in a transaction. Without `TEST_DATABASE_URL` they are skipped.
+- Redis and the Gemini API are replaced with fakes, so no network or keys are needed.
+- GitHub Actions runs `ruff`, the test suite with coverage, `alembic upgrade head`, `alembic check`, and a Docker build on every push.
+
+## Deployment
+
+The live demo runs as a Docker web service on **Render**, with **Neon** PostgreSQL and **Upstash** Redis, all on free tiers. The container runs `alembic upgrade head` and then starts uvicorn on `$PORT`. Secrets (`DATABASE_URL`, `JWT_SECRET_KEY`, `REDIS_URL`, `GEMINI_API_KEY`) are set as environment variables in the platform, not in the repository.
+
+## Tech stack
+
+Python 3.12 · FastAPI · Pydantic · SQLAlchemy 2 · Alembic · PostgreSQL 16 · Redis · PyJWT · pwdlib (Argon2) · Google Gemini API · pytest · Ruff · Docker · GitHub Actions
 
 ## Roadmap
 
-- [x] CLI with JSON persistence
-- [x] REST API with FastAPI
-- [x] Layered architecture and repository pattern
-- [x] PostgreSQL integration
-- [x] Alembic migrations
-- [x] JWT authentication and password hashing
-- [x] Workspaces and memberships
-- [x] Role-based workspace permissions
-- [x] Workspace-scoped task access
-- [x] Task assignment and membership validation
-- [x] Dockerized API application
-- [x] GitHub Actions CI pipeline
-- [x] Redis-backed authentication rate limiting
-- [ ] Cloud deployment
+- [x] CLI, REST API, layered architecture, PostgreSQL, Alembic migrations
+- [x] JWT authentication, workspaces, memberships, role-based permissions
+- [x] Docker, GitHub Actions CI, cloud deployment
+- [x] Redis rate limiting
+- [x] AI natural-language task parsing
 - [ ] Comments and activity history
-- [x] AI-powered natural-language task parsing
-
----
-
-**TeamFlow** — a hands-on backend engineering project focused on API design, layered architecture, authentication, database transactions, and authorization.
+- [ ] Refresh tokens and per-account login throttling
